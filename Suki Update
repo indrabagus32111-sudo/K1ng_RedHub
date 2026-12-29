@@ -593,6 +593,7 @@ local CONFIG = {
     OyenOffset   = Vector3.new(0, 3, 0),
 }
 
+-- MODIFIKASI: Ditambahkan "SEPAK" dan "KUIS" untuk mendukung bahasa Melayu
 local AUTO_GENERATOR_CONFIG = {
     AUTO_HIT            = State.AutoGenerator,
     LEAD_TIME           = 0.03,
@@ -602,13 +603,9 @@ local AUTO_GENERATOR_CONFIG = {
     MIN_VAL             = 0.30,
     FALLBACK_GREEN      = {0.55, 0.66},
     BUTTON_KEYWORDS     = {
-        "TENDANG", "SEPAK",
-        "TEMBAK", "SHOOT",
-        "HOOK", "CANGKUK",
-        "PUKUL", "PUNCH",
-        "CATCH", "TANGKAP", "SAMBAR", "GRAB", "PEGANG",
-        "AMBIL", "TAKE",
-        "PENCET", "TEKAN", "PRESS"
+        "TENDANG", "SEPAK", "TEMBAK", "HOOK", "PUKUL", "CATCH", "AMBIL", "PENCET",
+        "TANGKAP", "TEKAN", "CANGKUK", "KUIS",
+        "KICK", "SHOOT", "PUNCH", "TAKE", "PRESS", "GRAB"
     },
     BUTTON_OVERRIDE     = "",
     MARKER_OVERRIDE     = "",
@@ -647,10 +644,6 @@ local autoGeneratorHits = 0
 local autoGeneratorStatus = T("waiting_bar")
 local autoGeneratorColorText = "-"
 local autoGeneratorStatusColor = Color3.fromRGB(255, 210, 120)
-
-local autoOyenEnabled = State.AutoOyen or false
-local autoOyenLastTry = -100
-local AUTO_OYEN_RETRY = 1.0
 
 local function resolveTarget(name)
     if name:match("^Semak_%d+$") or name == "Semak" then return T("target_semak"), "semak" end
@@ -1680,18 +1673,11 @@ if isSurvivalPlace then
             setAutoGeneratorEnabled(value, true)
         end
     })
-    AutoSection:AddToggle({
+    -- MODIFIKASI: Mengubah Auto Oyen menjadi Tombol Eksekusi (Bukan Toggle)
+    AutoSection:AddButton({
         Title = T("auto_oyen"),
-        Default = State.AutoOyen or false,
-        Callback = function(value)
-            autoOyenEnabled = value
-            State.AutoOyen = value
-            saveConfig()
-            if value then
-                sendRobloxNotif("Suki Hub", T("auto_oyen_active"), 3)
-            else
-                sendRobloxNotif("Suki Hub", T("auto_oyen_inactive"), 3)
-            end
+        Callback = function()
+            flyToOyen()
         end
     })
 end
@@ -1910,15 +1896,6 @@ if isSurvivalPlace then
     RunService.RenderStepped:Connect(function()
         local now = os.clock()
         updateAutoPerfectGenerator(now)
-        if autoOyenEnabled then
-            if not isFlying and not autoActive and (now - autoOyenLastTry) > AUTO_OYEN_RETRY then
-                local oyen = getNearestOyen()
-                if oyen then
-                    autoOyenLastTry = now
-                    flyToOyen()
-                end
-            end
-        end
         local char = LocalPlayer.Character
         if not char then return end
         local hrp = char:FindFirstChild("HumanoidRootPart")
@@ -1985,5 +1962,3 @@ LocalPlayer.CharacterRemoving:Connect(function()
         cancelAuto()
     end
 end)
-
-sendRobloxNotif("Suki Hub", T("script_loaded"), 4)
