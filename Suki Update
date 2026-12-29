@@ -602,9 +602,13 @@ local AUTO_GENERATOR_CONFIG = {
     MIN_VAL             = 0.30,
     FALLBACK_GREEN      = {0.55, 0.66},
     BUTTON_KEYWORDS     = {
-        "TENDANG", "TEMBAK", "HOOK", "PUKUL", "CATCH", "AMBIL", "PENCET",
-        "TANGKAP", "TEKAN", "CANGKUK",
-        "KICK", "SHOOT", "PUNCH", "TAKE", "PRESS", "GRAB"
+        "TENDANG", "SEPAK",
+        "TEMBAK", "SHOOT",
+        "HOOK", "CANGKUK",
+        "PUKUL", "PUNCH",
+        "CATCH", "TANGKAP", "SAMBAR", "GRAB", "PEGANG",
+        "AMBIL", "TAKE",
+        "PENCET", "TEKAN", "PRESS"
     },
     BUTTON_OVERRIDE     = "",
     MARKER_OVERRIDE     = "",
