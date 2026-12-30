@@ -1,27 +1,18 @@
--- Konfigurasi Library
 local LIBRARY_URL = "https://raw.githubusercontent.com/indrabagus32111-sudo/Project/refs/heads/main/Project"
-
-local okLib, libSource = pcall(function()
-    return game:HttpGet(LIBRARY_URL, true)
-end)
-
+local okLib, libSource = pcall(game.HttpGet, game, LIBRARY_URL)
 if not okLib or type(libSource) ~= "string" or libSource:find("404: Not Found", 1, true) then
-    error("Library gagal diunduh. Pastikan URL benar.")
+    error("Library gagal diunduh.")
 end
-
 local libFn, libErr = loadstring(libSource)
 if not libFn then
     error("Library gagal dikompilasi: " .. tostring(libErr))
 end
-
 local Library = libFn()
 
--- Tunggu game dimuat
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
 
--- Ambil semua Service yang diperlukan
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
@@ -38,15 +29,6 @@ local LocalizationService = game:GetService("LocalizationService")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
--- Fungsi tambahan untuk math.clamp jika tidak tersedia
-local function clamp(value, min, max)
-    if value < min then return min end
-    if value > max then return max end
-    return value
-end
-math.clamp = math.clamp or clamp
-
--- Deteksi Locale
 local function detectLocale()
     local candidates = {}
     pcall(function()
@@ -98,7 +80,6 @@ end
 
 local CurrentLocale = detectLocale()
 
--- Terjemahan
 local Tr = {
     en = {
         unsupported_place = "PlaceId not supported by this script.",
@@ -294,7 +275,6 @@ local function T(key, ...)
     return text
 end
 
--- Konfigurasi Place ID
 local SURVIVAL_PLACE_ID = 72455092326817
 local OPAH_PLACE_IDS = {
     [91246277860636] = true,
@@ -305,7 +285,6 @@ local OPAH_PLACE_IDS = {
 local isSurvivalPlace = (game.PlaceId == SURVIVAL_PLACE_ID)
 local isOpahPlace = (OPAH_PLACE_IDS[game.PlaceId] == true)
 
--- Notifikasi Roblox
 local function sendRobloxNotif(title, text, duration)
     pcall(function()
         StarterGui:SetCore("SendNotification", {
@@ -316,14 +295,12 @@ local function sendRobloxNotif(title, text, duration)
     end)
 end
 
--- Cek PlaceId
 if not isSurvivalPlace and not isOpahPlace then
     sendRobloxNotif("Suki Hub", T("unsupported_place"), 6)
     warn(T("unsupported_warn") .. tostring(game.PlaceId))
     return
 end
 
--- Konfigurasi File
 local FolderName = "OpahX"
 local ConfigPath = FolderName .. "/OpahHelper.json"
 
@@ -370,7 +347,6 @@ end
 
 loadConfig()
 
--- Lighting asli untuk Fullbright
 local originalLighting = {
     Brightness = Lighting.Brightness,
     ClockTime = Lighting.ClockTime,
@@ -395,35 +371,26 @@ local function applyFullbrightFrame()
     if not State.Fullbright then
         return
     end
-    pcall(function()
-        Lighting.Brightness = 2
-        Lighting.ClockTime = 14
-        Lighting.FogEnd = 1000000
-        Lighting.GlobalShadows = false
-        Lighting.Ambient = Color3.fromRGB(200, 200, 200)
-        Lighting.OutdoorAmbient = Color3.fromRGB(200, 200, 200)
-    end)
+    Lighting.Brightness = 2
+    Lighting.ClockTime = 14
+    Lighting.FogEnd = 1000000
+    Lighting.GlobalShadows = false
+    Lighting.Ambient = Color3.fromRGB(200, 200, 200)
+    Lighting.OutdoorAmbient = Color3.fromRGB(200, 200, 200)
 end
 
--- Speed Modifier
 local SPEED_MODIFIER_MULTIPLIER = 1.2
-local originalSpeedMultiplier = 1
-
-pcall(function()
-    originalSpeedMultiplier = LocalPlayer:GetAttribute("SpeedMultiplier") or 1
-end)
+local originalSpeedMultiplier = LocalPlayer:GetAttribute("SpeedMultiplier") or 1
 
 local function applySpeedModifier()
     local targetMultiplier = State.SpeedModifier and SPEED_MODIFIER_MULTIPLIER or originalSpeedMultiplier
     pcall(function()
-        local current = LocalPlayer:GetAttribute("SpeedMultiplier")
-        if current ~= targetMultiplier then
+        if LocalPlayer:GetAttribute("SpeedMultiplier") ~= targetMultiplier then
             LocalPlayer:SetAttribute("SpeedMultiplier", targetMultiplier)
         end
     end)
 end
 
--- Cutscene Skip
 local function getCutsceneSkipButton()
     local cutsceneGui = PlayerGui:FindFirstChild("CutsceneGui")
     if not cutsceneGui then
@@ -481,7 +448,6 @@ end
 local skipTimer = 0
 local SkipInterval = 0.1
 
--- Helper Functions
 local function getRoot()
     local character = LocalPlayer.Character
     return character and character:FindFirstChild("HumanoidRootPart")
@@ -495,7 +461,6 @@ local function getDistance(position)
     return math.floor((position - root.Position).Magnitude)
 end
 
--- ESP GUI Setup
 local GuiParent
 pcall(function()
     if typeof(gethui) == "function" then
@@ -508,9 +473,7 @@ EspGui.Name = "OpahX_ESP"
 EspGui.ResetOnSpawn = false
 EspGui.IgnoreGuiInset = true
 EspGui.DisplayOrder = 998
-pcall(function()
-    EspGui.Parent = GuiParent or PlayerGui
-end)
+EspGui.Parent = GuiParent or PlayerGui
 
 local ActiveEsp = {}
 
@@ -604,7 +567,6 @@ local function updateEsp(id, anchor, highlightAdornee, text, color)
     end)
 end
 
--- ESP Groups
 local GROUPS = {
     semak     = { enabled = true, baseColor = Color3.fromRGB(0, 255, 100), label = T("esp_semak") },
     generator = { enabled = true, baseColor = Color3.fromRGB(0, 150, 255), label = T("esp_generator") },
@@ -631,33 +593,31 @@ local CONFIG = {
     OyenOffset   = Vector3.new(0, 3, 0),
 }
 
--- Auto Generator Config
+-- MODIFIKASI: Ditambahkan "SEPAK" dan "KUIS" untuk mendukung bahasa Melayu
 local AUTO_GENERATOR_CONFIG = {
-    LEAD_TIME              = 0.05,
-    HIT_COOLDOWN           = 0.12,
-    GREEN_HUE_RANGE        = {0.22, 0.45},
-    MIN_SAT                = 0.35,
-    MIN_VAL                = 0.30,
-    FALLBACK_GREEN         = {0.55, 0.66},
-    BUTTON_KEYWORDS        = {
+    AUTO_HIT            = State.AutoGenerator,
+    LEAD_TIME           = 0.03,
+    HIT_COOLDOWN        = 0.18,
+    GREEN_HUE_RANGE     = {0.22, 0.45},
+    MIN_SAT             = 0.35,
+    MIN_VAL             = 0.30,
+    FALLBACK_GREEN      = {0.55, 0.66},
+    BUTTON_KEYWORDS     = {
         "TENDANG", "SEPAK", "TEMBAK", "HOOK", "PUKUL", "CATCH", "AMBIL", "PENCET",
         "TANGKAP", "TEKAN", "CANGKUK", "KUIS",
         "KICK", "SHOOT", "PUNCH", "TAKE", "PRESS", "GRAB"
     },
-    BUTTON_OVERRIDE        = "",
-    MARKER_OVERRIDE        = "",
-    BAR_MISS_RESCAN        = 0.5,
-    BAR_KEEP_CHECK         = 3.0,
-    BUTTON_REFRESH_SECONDS = 1.0,
-    PROMPT_FIRE_COOLDOWN   = 2.0,
+    BUTTON_OVERRIDE     = "",
+    MARKER_OVERRIDE     = "",
+    RESCAN_SECONDS      = 1.5,
+    BUTTON_REFRESH_SECONDS = 0.4,
+    PROMPT_FIRE_COOLDOWN   = 1.5,
     PROMPT_FIRE_RANGE      = 20,
-    SNAPSHOT_RETRY_FAST    = 0.06,
 }
 
 local CLICK_DISTANCE = 0.5
 local OYEN_END_POS   = Vector3.new(-151.7, 18.9, 192.5)
 
--- Variables
 local espData = {}
 local isFlying = false
 local savedCharRef = nil
@@ -670,24 +630,21 @@ local autoGeneratorEnabled = State.AutoGenerator
 local autoGeneratorBar = nil
 local autoGeneratorGradient = nil
 local autoGeneratorCursor = nil
-local autoGeneratorButtons = {}
+local autoGeneratorButtons = nil
 local autoGeneratorNextRescan = 0
 local autoGeneratorNextSnapTry = 0
 local autoGeneratorNextButtonRefresh = 0
-local autoGeneratorLastPromptFire = 0
+local autoGeneratorLastPromptFire = -100
 local autoGeneratorVelocity = 0
 local autoGeneratorLastT = nil
 local autoGeneratorLastSampleTime = nil
-local autoGeneratorLastFire = 0
+local autoGeneratorLastFire = -100
 local autoGeneratorPrevSnapshot = nil
 local autoGeneratorHits = 0
 local autoGeneratorStatus = T("waiting_bar")
 local autoGeneratorColorText = "-"
 local autoGeneratorStatusColor = Color3.fromRGB(255, 210, 120)
-local autoGeneratorBarKeepCheck = 0
-local autoGeneratorBarLostAt    = 0
 
--- Resolve Target
 local function resolveTarget(name)
     if name:match("^Semak_%d+$") or name == "Semak" then return T("target_semak"), "semak" end
     if name:match("^Genset") then return T("target_generator"), "generator" end
@@ -775,11 +732,9 @@ end
 local function teleportToEnd()
     local hrp = getRoot()
     if hrp then
-        pcall(function()
-            hrp.Anchored = false
-            hrp.CFrame = CFrame.new(OYEN_END_POS)
-            hrp.AssemblyLinearVelocity = Vector3.zero
-        end)
+        hrp.Anchored = false
+        hrp.CFrame = CFrame.new(OYEN_END_POS)
+        hrp.AssemblyLinearVelocity = Vector3.zero
     end
 end
 
@@ -789,11 +744,9 @@ local function teleportToEntity(inst)
     if not pos then return false end
     local hrp = getRoot()
     if not hrp then return false end
-    pcall(function()
-        hrp.Anchored = false
-        hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
-        hrp.AssemblyLinearVelocity = Vector3.zero
-    end)
+    hrp.Anchored = false
+    hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
+    hrp.AssemblyLinearVelocity = Vector3.zero
     return true
 end
 
@@ -837,11 +790,9 @@ local function teleportToNearestPlayer()
         end
     end
     if nearest then
-        pcall(function()
-            hrp.Anchored = false
-            hrp.CFrame = nearest.CFrame + Vector3.new(0, 3, 0)
-            hrp.AssemblyLinearVelocity = Vector3.zero
-        end)
+        hrp.Anchored = false
+        hrp.CFrame = nearest.CFrame + Vector3.new(0, 3, 0)
+        hrp.AssemblyLinearVelocity = Vector3.zero
         return true
     end
     return false
@@ -850,11 +801,9 @@ end
 local function teleportToEndPos()
     local hrp = getRoot()
     if not hrp then return false end
-    pcall(function()
-        hrp.Anchored = false
-        hrp.CFrame = CFrame.new(OYEN_END_POS)
-        hrp.AssemblyLinearVelocity = Vector3.zero
-    end)
+    hrp.Anchored = false
+    hrp.CFrame = CFrame.new(OYEN_END_POS)
+    hrp.AssemblyLinearVelocity = Vector3.zero
     return true
 end
 
@@ -865,11 +814,9 @@ local function teleportToOpah()
     if not root then return false end
     local hrp = getRoot()
     if not hrp then return false end
-    pcall(function()
-        hrp.Anchored = false
-        hrp.CFrame = CFrame.new(root.Position + Vector3.new(0, 5, 0))
-        hrp.AssemblyLinearVelocity = Vector3.zero
-    end)
+    hrp.Anchored = false
+    hrp.CFrame = CFrame.new(root.Position + Vector3.new(0, 5, 0))
+    hrp.AssemblyLinearVelocity = Vector3.zero
     return true
 end
 
@@ -974,7 +921,7 @@ local function flyToCFrame(targetCFrame, onDone)
     savedCharRef = LocalPlayer.Character
     hrp.Anchored = true
     local dist = (hrp.Position - targetCFrame.Position).Magnitude
-    local duration = clamp(dist / CONFIG.FlightSpeed, CONFIG.MinDuration, CONFIG.MaxDuration)
+    local duration = math.clamp(dist / CONFIG.FlightSpeed, CONFIG.MinDuration, CONFIG.MaxDuration)
     task.spawn(function()
         local tw = TweenService:Create(
             hrp,
@@ -985,10 +932,8 @@ local function flyToCFrame(targetCFrame, onDone)
         tw.Completed:Wait()
         local currentHrp = getRoot()
         if currentHrp == hrp and hrp.Parent and LocalPlayer.Character == savedCharRef then
-            pcall(function()
-                hrp.Anchored = false
-                hrp.AssemblyLinearVelocity = Vector3.zero
-            end)
+            hrp.Anchored = false
+            hrp.AssemblyLinearVelocity = Vector3.zero
         end
         isFlying = false
         if onDone then task.spawn(onDone) end
@@ -1029,92 +974,80 @@ local function flyToOyen()
     end
 end
 
--- ESP Creation
 local function createESP(inst, displayName, groupKey)
     if espData[inst] then return end
     local anchor = getSurvAnchor(inst)
     if not anchor then return end
     local group = GROUPS[groupKey]
-    
-    local hl, bb, here, errLbl, name
-    pcall(function()
-        hl = Instance.new("Highlight")
-        hl.Adornee = inst
-        hl.FillColor = group.baseColor
-        hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-        hl.FillTransparency = 0.5
-        hl.OutlineTransparency = 0
-        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        hl.Enabled = group.enabled
-        hl.Parent = anchor
-        
-        bb = Instance.new("BillboardGui")
-        bb.Adornee = anchor
-        bb.Size = UDim2.new(0, 100, 0, 32)
-        bb.StudsOffset = Vector3.new(0, 2.5, 0)
-        bb.AlwaysOnTop = true
-        bb.MaxDistance = 1000000
-        bb.Enabled = group.enabled
-        bb.Parent = anchor
-        
-        here = Instance.new("TextLabel")
-        here.Size = UDim2.new(1, 0, 0, 14)
-        here.Position = UDim2.new(0, 0, -0.5, 0)
-        here.BackgroundTransparency = 1
-        here.TextColor3 = group.baseColor
-        here.TextStrokeTransparency = 0
-        here.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
-        here.Font = Enum.Font.GothamBlack
-        here.TextScaled = true
-        here.Text = T("here_label")
-        here.Visible = false
-        here.Parent = bb
-        
-        errLbl = Instance.new("TextLabel")
-        errLbl.Size = UDim2.new(1, 0, 0, 14)
-        errLbl.Position = UDim2.new(0, 0, 0, 0)
-        errLbl.BackgroundTransparency = 1
-        errLbl.TextColor3 = Color3.fromRGB(255, 40, 40)
-        errLbl.TextStrokeTransparency = 0
-        errLbl.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
-        errLbl.Font = Enum.Font.GothamBlack
-        errLbl.TextScaled = true
-        errLbl.Text = T("error_label")
-        errLbl.Visible = false
-        errLbl.Parent = bb
-        
-        name = Instance.new("TextLabel")
-        name.Size = UDim2.new(1, 0, 0, 14)
-        name.Position = UDim2.new(0, 0, 0.5, 0)
-        name.BackgroundTransparency = 1
-        name.TextColor3 = group.baseColor
-        name.TextStrokeTransparency = 0
-        name.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-        name.Font = Enum.Font.GothamBold
-        name.TextScaled = true
-        name.Text = displayName or inst.Name
-        name.Parent = bb
-    end)
-    
-    if hl and bb then
-        espData[inst] = {
-            highlight = hl,
-            billboard = bb,
-            hereLabel = here,
-            errorLabel = errLbl,
-            nameLabel = name,
-            anchor = anchor,
-            displayName = displayName,
-            group = groupKey,
-        }
-    end
+    local hl = Instance.new("Highlight")
+    hl.Adornee = inst
+    hl.FillColor = group.baseColor
+    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+    hl.FillTransparency = 0.5
+    hl.OutlineTransparency = 0
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Enabled = group.enabled
+    hl.Parent = anchor
+    local bb = Instance.new("BillboardGui")
+    bb.Adornee = anchor
+    bb.Size = UDim2.new(0, 100, 0, 32)
+    bb.StudsOffset = Vector3.new(0, 2.5, 0)
+    bb.AlwaysOnTop = true
+    bb.MaxDistance = 1000000
+    bb.Enabled = group.enabled
+    bb.Parent = anchor
+    local here = Instance.new("TextLabel")
+    here.Size = UDim2.new(1, 0, 0, 14)
+    here.Position = UDim2.new(0, 0, -0.5, 0)
+    here.BackgroundTransparency = 1
+    here.TextColor3 = group.baseColor
+    here.TextStrokeTransparency = 0
+    here.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
+    here.Font = Enum.Font.GothamBlack
+    here.TextScaled = true
+    here.Text = T("here_label")
+    here.Visible = false
+    here.Parent = bb
+    local errLbl = Instance.new("TextLabel")
+    errLbl.Size = UDim2.new(1, 0, 0, 14)
+    errLbl.Position = UDim2.new(0, 0, 0, 0)
+    errLbl.BackgroundTransparency = 1
+    errLbl.TextColor3 = Color3.fromRGB(255, 40, 40)
+    errLbl.TextStrokeTransparency = 0
+    errLbl.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
+    errLbl.Font = Enum.Font.GothamBlack
+    errLbl.TextScaled = true
+    errLbl.Text = T("error_label")
+    errLbl.Visible = false
+    errLbl.Parent = bb
+    local name = Instance.new("TextLabel")
+    name.Size = UDim2.new(1, 0, 0, 14)
+    name.Position = UDim2.new(0, 0, 0.5, 0)
+    name.BackgroundTransparency = 1
+    name.TextColor3 = group.baseColor
+    name.TextStrokeTransparency = 0
+    name.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    name.Font = Enum.Font.GothamBold
+    name.TextScaled = true
+    name.Text = displayName or inst.Name
+    name.Parent = bb
+    espData[inst] = {
+        highlight = hl,
+        billboard = bb,
+        hereLabel = here,
+        errorLabel = errLbl,
+        nameLabel = name,
+        anchor = anchor,
+        displayName = displayName,
+        group = groupKey,
+    }
 end
 
 local function removeESP(inst)
     local d = espData[inst]
     if d then
-        pcall(function() if d.highlight then d.highlight:Destroy() end end)
-        pcall(function() if d.billboard then d.billboard:Destroy() end end)
+        pcall(function() d.highlight:Destroy() end)
+        pcall(function() d.billboard:Destroy() end)
         espData[inst] = nil
     end
 end
@@ -1131,13 +1064,12 @@ local function applyToggle()
     for _, data in pairs(espData) do
         pcall(function()
             local enabled = GROUPS[data.group].enabled
-            if data.billboard then data.billboard.Enabled = enabled end
-            if data.highlight then data.highlight.Enabled = enabled end
+            data.billboard.Enabled = enabled
+            data.highlight.Enabled = enabled
         end)
     end
 end
 
--- Auto Generator Functions
 local function autoGeneratorRootList()
     local roots = {PlayerGui}
     if CoreGui then table.insert(roots, CoreGui) end
@@ -1153,35 +1085,46 @@ local function autoGeneratorFireSignal(sig)
     return pcall(fn, sig)
 end
 
+local function autoGeneratorHasConnections(sig)
+    if type(getconnections) ~= "function" then return nil end
+    local ok, result = pcall(getconnections, sig)
+    if ok and type(result) == "table" then return #result end
+    return nil
+end
+
 local function autoGeneratorPress(button)
     if not button or not button.Parent then return false end
     local fired = false
-    
-    -- Coba firesignal
-    for _, eventName in ipairs({"Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up"}) do
+    for _, eventName in ipairs({"Activated", "MouseButton1Click", "MouseButton1Down"}) do
         local signal = button[eventName]
         if signal then
-            if autoGeneratorFireSignal(signal) then
-                fired = true
+            local count = autoGeneratorHasConnections(signal)
+            if count == nil or count > 0 then
+                if autoGeneratorFireSignal(signal) then
+                    fired = true
+                end
+                if autoGeneratorHasConnections(signal) == nil then
+                    break
+                end
             end
         end
     end
-    
-    -- Coba mouse1click
-    if not fired then
-        local mouseClick = rawget(_G, "mouse1click") or mouse1click
-        if type(mouseClick) == "function" then
-            local position = button.AbsolutePosition
-            local size = button.AbsoluteSize
-            if pcall(mouseClick, position.X + size.X / 2, position.Y + size.Y / 2) then
-                fired = true
-            else
-                pcall(mouseClick)
-                fired = true
-            end
+    if fired then return true end
+    local mouseClick = rawget(_G, "mouse1click")
+    if type(mouseClick) ~= "function" then
+        mouseClick = mouse1click
+    end
+    if type(mouseClick) == "function" then
+        local position = button.AbsolutePosition
+        local size = button.AbsoluteSize
+        if pcall(mouseClick, position.X + size.X / 2, position.Y + size.Y / 2) then
+            return true
+        end
+        if pcall(mouseClick) then
+            return true
         end
     end
-    return fired
+    return false
 end
 
 local function autoGeneratorHueDistance(a, b)
@@ -1210,7 +1153,7 @@ local function autoGeneratorIsRainbow(sequence)
 end
 
 local function autoGeneratorSampleSequence(sequence, timePosition)
-    timePosition = clamp(timePosition, 0, 1)
+    timePosition = math.clamp(timePosition, 0, 1)
     local keypoints = sequence.Keypoints
     if timePosition <= keypoints[1].Time then
         return keypoints[1].Value
@@ -1253,7 +1196,6 @@ local function autoGeneratorScanGui()
     local viewportHeight = 900
     local camera = Workspace.CurrentCamera
     if camera then viewportHeight = camera.ViewportSize.Y end
-    
     for _, root in ipairs(autoGeneratorRootList()) do
         local ok, descendants = pcall(function()
             return root:GetDescendants()
@@ -1380,7 +1322,7 @@ local function autoGeneratorCursorPosition(barObject, cursorObject)
     local barPosition = barObject.AbsolutePosition
     local barSize = barObject.AbsoluteSize
     local centerX = position.X + size.X * 0.5
-    return clamp((centerX - barPosition.X) / math.max(barSize.X, 1), 0, 1)
+    return math.clamp((centerX - barPosition.X) / math.max(barSize.X, 1), 0, 1)
 end
 
 local function autoGeneratorGreenAt(position)
@@ -1392,39 +1334,25 @@ local function autoGeneratorGreenAt(position)
 end
 
 local function resetAutoGeneratorTracking()
-    autoGeneratorBar              = nil
-    autoGeneratorGradient         = nil
-    autoGeneratorCursor           = nil
-    autoGeneratorButtons          = {}
-    autoGeneratorNextRescan       = 0
-    autoGeneratorNextSnapTry      = 0
+    autoGeneratorBar = nil
+    autoGeneratorGradient = nil
+    autoGeneratorCursor = nil
+    autoGeneratorButtons = nil
+    autoGeneratorNextRescan = 0
+    autoGeneratorNextSnapTry = 0
     autoGeneratorNextButtonRefresh = 0
-    autoGeneratorLastPromptFire   = 0
-    autoGeneratorVelocity         = 0
-    autoGeneratorLastT            = nil
-    autoGeneratorLastSampleTime   = nil
-    autoGeneratorPrevSnapshot     = nil
-    autoGeneratorBarKeepCheck     = 0
-    autoGeneratorBarLostAt        = 0
-    autoGeneratorStatus           = T("waiting_bar")
-    autoGeneratorColorText        = "-"
-    autoGeneratorHits             = 0
+    autoGeneratorLastPromptFire = -100
+    autoGeneratorVelocity = 0
+    autoGeneratorLastT = nil
+    autoGeneratorLastSampleTime = nil
+    autoGeneratorPrevSnapshot = nil
+    autoGeneratorStatus = T("waiting_bar")
+    autoGeneratorColorText = "-"
 end
 
--- Update Auto Perfect Generator
 local function updateAutoPerfectGenerator(now)
     if not autoGeneratorEnabled then return end
-
-    -- Deteksi bar hilang
-    if autoGeneratorBar and not autoGeneratorBar.Parent then
-        autoGeneratorBar      = nil
-        autoGeneratorGradient = nil
-        autoGeneratorBarLostAt = now
-        autoGeneratorNextRescan = now + AUTO_GENERATOR_CONFIG.BAR_MISS_RESCAN
-    end
-
-    -- Rescan Bar
-    if not autoGeneratorBar then
+    if not autoGeneratorBar or not autoGeneratorBar.Parent then
         if now - autoGeneratorLastPromptFire > AUTO_GENERATOR_CONFIG.PROMPT_FIRE_COOLDOWN then
             local gen = findNearestGenerator()
             if gen then
@@ -1432,136 +1360,115 @@ local function updateAutoPerfectGenerator(now)
                 fireGeneratorPrompt(gen)
             end
         end
-        if now >= autoGeneratorNextRescan then
-            autoGeneratorNextRescan = now + AUTO_GENERATOR_CONFIG.BAR_MISS_RESCAN
-            local newBar = autoGeneratorScanGui()
-            if newBar then
-                autoGeneratorBar              = newBar
-                autoGeneratorCursor           = nil
-                autoGeneratorPrevSnapshot     = nil
-                autoGeneratorLastT            = nil
-                autoGeneratorLastSampleTime   = nil
-                autoGeneratorVelocity         = 0
-                autoGeneratorGradient         = newBar:FindFirstChildOfClass("UIGradient")
-                autoGeneratorButtons          = autoGeneratorFindButtons()
-                autoGeneratorNextButtonRefresh = now + AUTO_GENERATOR_CONFIG.BUTTON_REFRESH_SECONDS
-                autoGeneratorBarKeepCheck     = now + AUTO_GENERATOR_CONFIG.BAR_KEEP_CHECK
-            end
+    end
+    if now >= autoGeneratorNextRescan or not autoGeneratorBar or not autoGeneratorBar.Parent then
+        autoGeneratorNextRescan = now + AUTO_GENERATOR_CONFIG.RESCAN_SECONDS
+        local newBar = autoGeneratorScanGui()
+        if newBar ~= autoGeneratorBar then
+            autoGeneratorBar = newBar
+            autoGeneratorCursor = nil
+            autoGeneratorPrevSnapshot = nil
+            autoGeneratorLastT = nil
+            autoGeneratorLastSampleTime = nil
+            autoGeneratorVelocity = 0
         end
-    else
-        -- Sanity check
-        if now >= autoGeneratorBarKeepCheck then
-            autoGeneratorBarKeepCheck = now + AUTO_GENERATOR_CONFIG.BAR_KEEP_CHECK
-            local grad = autoGeneratorBar:FindFirstChildOfClass("UIGradient")
-            if not grad or not autoGeneratorIsRainbow(grad.Color) then
-                autoGeneratorBar = nil
-                autoGeneratorNextRescan = 0
-            end
-        end
-        if autoGeneratorBar and not autoGeneratorGradient then
+        autoGeneratorGradient = nil
+        if autoGeneratorBar then
             autoGeneratorGradient = autoGeneratorBar:FindFirstChildOfClass("UIGradient")
         end
-    end
-
-    -- Button Refresh
-    if now >= autoGeneratorNextButtonRefresh then
+        autoGeneratorButtons = autoGeneratorFindButtons()
+        if autoGeneratorBar and autoGeneratorBar:IsA("GuiButton")
+            and (not autoGeneratorButtons or #autoGeneratorButtons == 0) then
+            autoGeneratorButtons = {autoGeneratorBar}
+        end
         autoGeneratorNextButtonRefresh = now + AUTO_GENERATOR_CONFIG.BUTTON_REFRESH_SECONDS
-        local needsRefresh = (not autoGeneratorButtons) or (#autoGeneratorButtons == 0)
-        if not needsRefresh then
-            local anyValid = false
-            for _, b in ipairs(autoGeneratorButtons) do
-                if b and b.Parent then anyValid = true; break end
-            end
-            needsRefresh = not anyValid
-        end
-        if needsRefresh then
+    elseif now >= autoGeneratorNextButtonRefresh then
+        autoGeneratorNextButtonRefresh = now + AUTO_GENERATOR_CONFIG.BUTTON_REFRESH_SECONDS
+        if not autoGeneratorButtons or #autoGeneratorButtons == 0
+            or (autoGeneratorButtons[1] and not autoGeneratorButtons[1].Parent) then
             autoGeneratorButtons = autoGeneratorFindButtons()
-            if autoGeneratorBar and autoGeneratorBar:IsA("GuiButton")
-                and (not autoGeneratorButtons or #autoGeneratorButtons == 0) then
-                autoGeneratorButtons = {autoGeneratorBar}
-            end
         end
     end
-
-    -- Cursor Tracking
-    local position, greenNow, shownColor = nil, false, nil
+    local position = nil
+    local greenNow = false
+    local shownColor = nil
     if autoGeneratorBar and autoGeneratorBar.Parent then
         if (not autoGeneratorCursor or not autoGeneratorCursor.Parent)
             and now >= autoGeneratorNextSnapTry then
-            local scope = autoGeneratorBar.Parent
+            local scope = autoGeneratorBar:FindFirstAncestorOfClass("ScreenGui") or autoGeneratorBar.Parent
             if scope then
-                local current = autoGeneratorSnapshot(scope)
+                local currentSnapshot = autoGeneratorSnapshot(scope)
                 if autoGeneratorPrevSnapshot then
-                    local candidate = nil
+                    local cursorCandidate = nil
                     if AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE ~= "" then
-                        candidate = autoGeneratorBar:FindFirstChild(
-                            AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true)
-                        if not candidate then
-                            candidate = scope:FindFirstChild(
-                                AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true)
-                        end
+                        cursorCandidate = autoGeneratorBar:FindFirstChild(
+                            AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true
+                        ) or (autoGeneratorBar.Parent and autoGeneratorBar.Parent:FindFirstChild(
+                            AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true
+                        ))
                     end
-                    if not candidate then
-                        candidate = autoGeneratorFindCursorFromMotion(
-                            autoGeneratorBar, current, autoGeneratorPrevSnapshot)
+                    if not cursorCandidate then
+                        cursorCandidate = autoGeneratorFindCursorFromMotion(
+                            autoGeneratorBar,
+                            currentSnapshot,
+                            autoGeneratorPrevSnapshot
+                        )
                     end
-                    if candidate then
-                        autoGeneratorCursor = candidate
+                    if cursorCandidate then
+                        autoGeneratorCursor = cursorCandidate
                         autoGeneratorNextSnapTry = now + 0.15
                     else
-                        autoGeneratorNextSnapTry = now + AUTO_GENERATOR_CONFIG.SNAPSHOT_RETRY_FAST
+                        autoGeneratorNextSnapTry = now + 0.05
                     end
                 else
-                    autoGeneratorNextSnapTry = now + AUTO_GENERATOR_CONFIG.SNAPSHOT_RETRY_FAST
+                    autoGeneratorNextSnapTry = now + 0.05
                 end
-                autoGeneratorPrevSnapshot = current
+                autoGeneratorPrevSnapshot = currentSnapshot
             end
         end
-
         if autoGeneratorCursor and autoGeneratorCursor.Parent then
-            local okPos, cursorVal = pcall(
-                autoGeneratorCursorPosition, autoGeneratorBar, autoGeneratorCursor)
-            if okPos and cursorVal then
-                position = cursorVal
+            local okPosition, cursorValue = pcall(
+                autoGeneratorCursorPosition,
+                autoGeneratorBar,
+                autoGeneratorCursor
+            )
+            if okPosition and cursorValue then
+                position = cursorValue
                 if autoGeneratorLastT and autoGeneratorLastSampleTime
                     and now > autoGeneratorLastSampleTime then
-                    local dt = now - autoGeneratorLastSampleTime
-                    if dt > 0 then
+                    local deltaTime = now - autoGeneratorLastSampleTime
+                    if deltaTime > 0 then
                         autoGeneratorVelocity = autoGeneratorVelocity * 0.5
-                            + ((position - autoGeneratorLastT) / dt) * 0.5
+                            + ((position - autoGeneratorLastT) / deltaTime) * 0.5
                     end
                 end
-                autoGeneratorLastT          = position
+                autoGeneratorLastT = position
                 autoGeneratorLastSampleTime = now
-                local predicted = clamp(
-                    position + autoGeneratorVelocity * AUTO_GENERATOR_CONFIG.LEAD_TIME, 0, 1)
+                local predicted = math.clamp(
+                    position + autoGeneratorVelocity * AUTO_GENERATOR_CONFIG.LEAD_TIME,
+                    0,
+                    1
+                )
                 greenNow = autoGeneratorGreenAt(position) or autoGeneratorGreenAt(predicted)
-
                 if autoGeneratorGradient then
-                    local okC, sampled = pcall(
-                        autoGeneratorSampleSequence, autoGeneratorGradient.Color, position)
-                    if okC and sampled then
-                        shownColor = autoGeneratorColorName(sampled)
+                    local okColor, sampledColor = pcall(
+                        autoGeneratorSampleSequence,
+                        autoGeneratorGradient.Color,
+                        position
+                    )
+                    if okColor and sampledColor then
+                        shownColor = autoGeneratorColorName(sampledColor)
                             .. "  t=" .. string.format("%.2f", position)
                     end
                 else
                     shownColor = (greenNow and T("color_green") or T("not_yet"))
                         .. "  t=" .. string.format("%.2f", position)
                 end
-
-                -- Press
-                if greenNow
+                if greenNow and AUTO_GENERATOR_CONFIG.AUTO_HIT
                     and (now - autoGeneratorLastFire) > AUTO_GENERATOR_CONFIG.HIT_COOLDOWN
                     and autoGeneratorButtons and #autoGeneratorButtons > 0 then
                     autoGeneratorLastFire = now
-                    local ok = false
-                    for _, btn in ipairs(autoGeneratorButtons) do
-                        if btn and btn.Parent and autoGeneratorPress(btn) then
-                            ok = true
-                            break
-                        end
-                    end
-                    if ok then
+                    if autoGeneratorPress(autoGeneratorButtons[1]) then
                         autoGeneratorHits = autoGeneratorHits + 1
                     else
                         autoGeneratorButtons = autoGeneratorFindButtons()
@@ -1569,28 +1476,27 @@ local function updateAutoPerfectGenerator(now)
                 end
             else
                 autoGeneratorCursor = nil
-                autoGeneratorLastT  = nil
+                autoGeneratorLastT = nil
                 autoGeneratorVelocity = 0
             end
         else
-            autoGeneratorLastT    = nil
+            autoGeneratorLastT = nil
             autoGeneratorVelocity = 0
         end
-
         if autoGeneratorCursor and autoGeneratorCursor.Parent then
             autoGeneratorPrevSnapshot = nil
         end
+    else
+        shownColor = nil
     end
-
-    -- Status
     if not autoGeneratorBar then
-        autoGeneratorStatus      = T("bar_not_found")
+        autoGeneratorStatus = T("bar_not_found")
         autoGeneratorStatusColor = Color3.fromRGB(255, 150, 110)
     elseif not autoGeneratorCursor or not autoGeneratorCursor.Parent then
-        autoGeneratorStatus      = T("searching_marker")
+        autoGeneratorStatus = T("searching_marker")
         autoGeneratorStatusColor = Color3.fromRGB(255, 210, 120)
     else
-        autoGeneratorStatus      = T("bar_detected", autoGeneratorHits)
+        autoGeneratorStatus = T("bar_detected", autoGeneratorHits)
         autoGeneratorStatusColor = Color3.fromRGB(150, 230, 170)
     end
     autoGeneratorColorText = shownColor or "-"
@@ -1599,6 +1505,7 @@ end
 local function setAutoGeneratorEnabled(enabled, showNotification)
     autoGeneratorEnabled = enabled
     State.AutoGenerator = enabled
+    AUTO_GENERATOR_CONFIG.AUTO_HIT = enabled
     saveConfig()
     if enabled then
         resetAutoGeneratorTracking()
@@ -1615,7 +1522,6 @@ local function setAutoGeneratorEnabled(enabled, showNotification)
     end
 end
 
--- Setup Survival Place
 if isSurvivalPlace then
     for _, desc in ipairs(Workspace:GetDescendants()) do
         if desc:IsA("ProximityPrompt") then
@@ -1655,7 +1561,6 @@ if isSurvivalPlace then
     end)
 end
 
--- GUI Setup
 local Window = Library:Window({
     Title = "Suki Hub",
     Subtitle = isSurvivalPlace and T("survival_sub") or T("opah_sub"),
@@ -1663,9 +1568,7 @@ local Window = Library:Window({
     Logo = "rbxassetid://99822358250705"
 })
 
-pcall(function()
-    Window:SetBackgroundImage("rbxassetid://99822358250705", 0.3)
-end)
+Window:SetBackgroundImage("rbxassetid://99822358250705", 0.3)
 
 local EspTab = Window:AddTab({
     Name = "ESP",
@@ -1770,6 +1673,7 @@ if isSurvivalPlace then
             setAutoGeneratorEnabled(value, true)
         end
     })
+    -- MODIFIKASI: Mengubah Auto Oyen menjadi Tombol Eksekusi (Bukan Toggle)
     AutoSection:AddButton({
         Title = T("auto_oyen"),
         Callback = function()
@@ -1785,7 +1689,6 @@ local PlayerTab = Window:AddTab({
 
 local PlayerSection = PlayerTab:AddSection("Player", true)
 
--- Sprint System
 local SprintConfig
 local SprintOriginalDrain
 
@@ -1881,9 +1784,7 @@ RunService.Stepped:Connect(function()
         if char then
             for _, part in ipairs(char:GetDescendants()) do
                 if part:IsA("BasePart") and part.CanCollide then
-                    pcall(function()
-                        part.CanCollide = false
-                    end)
+                    part.CanCollide = false
                 end
             end
         end
@@ -1926,7 +1827,6 @@ SettingsSection:AddButton({
 
 local Running = true
 
--- ESP Update Loop
 task.spawn(function()
     while Running do
         local used = {}
@@ -1970,16 +1870,15 @@ task.spawn(function()
                 removeEsp(id)
             end
         end
-        task.wait(clamp(tonumber(State.UpdateDelay) or 0.5, 0.1, 5))
+        task.wait(math.clamp(tonumber(State.UpdateDelay) or 0.5, 0.1, 5))
     end
 end)
 
--- Heartbeat Loop
 RunService.Heartbeat:Connect(function(dt)
     applyFullbrightFrame()
     applySpeedModifier()
     if State.AutoSkip then
-        skipTimer = skipTimer + dt
+        skipTimer += dt
         if skipTimer >= SkipInterval then
             skipTimer = 0
             pcall(triggerSkipCutscene)
@@ -1987,7 +1886,6 @@ RunService.Heartbeat:Connect(function(dt)
     end
 end)
 
--- Survival Place Specific
 if isSurvivalPlace then
     UserInputService.InputBegan:Connect(function(input, gameProcessed)
         if gameProcessed then return end
@@ -1995,86 +1893,68 @@ if isSurvivalPlace then
             setAutoGeneratorEnabled(not autoGeneratorEnabled, true)
         end
     end)
-
-    -- Auto perfect generator
     RunService.RenderStepped:Connect(function()
-        updateAutoPerfectGenerator(os.clock())
-    end)
-
-    -- ESP + label
-    task.spawn(function()
-        while Running do
-            local char = LocalPlayer.Character
-            local hrp  = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local myPos = hrp.Position
-                local endDist = (myPos - OYEN_END_POS).Magnitude
-                if endDist <= 6 and not oyenPlacedNotified then
-                    oyenPlacedNotified = true
-                    sendRobloxNotif("Suki Hub", T("oyen_placed"), 4)
-                elseif endDist > 20 and oyenPlacedNotified then
-                    oyenPlacedNotified = false
-                end
-
-                local closest, closestDist = nil, math.huge
-                for inst, data in pairs(espData) do
-                    if inst and inst.Parent and GROUPS[data.group].enabled then
-                        local pos = getSurvPosition(inst)
-                        if pos then
-                            local d = (pos - myPos).Magnitude
-                            if d < closestDist then
-                                closestDist = d
-                                closest = inst
-                            end
-                        end
-                    end
-                end
-
-                for inst, data in pairs(espData) do
-                    if not inst or not inst.Parent then
-                        removeESP(inst)
-                    else
-                        local group = GROUPS[data.group]
-                        if not group.enabled then
-                            pcall(function()
-                                if data.billboard then data.billboard.Enabled = false end
-                                if data.highlight then data.highlight.Enabled = false end
-                            end)
-                        else
-                            local pos = getSurvPosition(inst)
-                            if pos then
-                                local d = (pos - myPos).Magnitude
-                                pcall(function()
-                                    if data.billboard then data.billboard.Enabled = true end
-                                    if data.highlight then data.highlight.Enabled = true end
-                                    local color = group.baseColor
-                                    if data.group == "generator" and data.errorLabel then
-                                        data.errorLabel.Visible = hasProximityPrompt(inst)
-                                    end
-                                    if data.highlight then data.highlight.FillColor = color end
-                                    if data.nameLabel then data.nameLabel.TextColor3 = color end
-                                    local isHere = (inst == closest and d <= CONFIG.HereDistance)
-                                    if data.hereLabel then
-                                        data.hereLabel.Visible = isHere
-                                        data.hereLabel.TextColor3 = color
-                                    end
-                                end)
-                            end
-                        end
+        local now = os.clock()
+        updateAutoPerfectGenerator(now)
+        local char = LocalPlayer.Character
+        if not char then return end
+        local hrp = char:FindFirstChild("HumanoidRootPart")
+        if not hrp then return end
+        local myPosition = hrp.Position
+        local endDistance = (myPosition - OYEN_END_POS).Magnitude
+        if endDistance <= 6 and not oyenPlacedNotified then
+            oyenPlacedNotified = true
+            sendRobloxNotif("Suki Hub", T("oyen_placed"), 4)
+        elseif endDistance > 20 and oyenPlacedNotified then
+            oyenPlacedNotified = false
+        end
+        local closest, closestDistance = nil, math.huge
+        for inst, data in pairs(espData) do
+            if inst and inst.Parent and GROUPS[data.group].enabled then
+                local position = getSurvPosition(inst)
+                if position then
+                    local distance = (position - myPosition).Magnitude
+                    if distance < closestDistance then
+                        closestDistance = distance
+                        closest = inst
                     end
                 end
             end
-            task.wait(0.1)
+        end
+        for inst, data in pairs(espData) do
+            if not inst or not inst.Parent then
+                removeESP(inst)
+                continue
+            end
+            local group = GROUPS[data.group]
+            if not group.enabled then
+                data.billboard.Enabled = false
+                data.highlight.Enabled = false
+                continue
+            end
+            local position = getSurvPosition(inst)
+            if not position then continue end
+            local distance = (position - myPosition).Magnitude
+            data.billboard.Enabled = true
+            data.highlight.Enabled = true
+            local color = group.baseColor
+            if data.group == "generator" then
+                local promptDetected = hasProximityPrompt(inst)
+                if data.errorLabel then
+                    data.errorLabel.Visible = promptDetected
+                end
+            end
+            data.highlight.FillColor = color
+            data.nameLabel.TextColor3 = color
+            local isHere = inst == closest and distance <= CONFIG.HereDistance
+            data.hereLabel.Visible = isHere
+            data.hereLabel.TextColor3 = color
         end
     end)
 end
 
--- Build Window
-pcall(function()
-    Window:Build()
-end)
+Window:Build()
 
--- Cleanup
 LocalPlayer.CharacterRemoving:Connect(function()
     clearEsp()
     if isSurvivalPlace then
@@ -2082,5 +1962,3 @@ LocalPlayer.CharacterRemoving:Connect(function()
         cancelAuto()
     end
 end)
-
-sendRobloxNotif("Suki Hub", T("script_loaded"), 4)
