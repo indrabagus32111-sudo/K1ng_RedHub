@@ -594,6 +594,7 @@ local CONFIG = {
 }
 
 -- MODIFIKASI: Ditambahkan "SEPAK" dan "KUIS" untuk mendukung bahasa Melayu
+-- DI OPTIMalkan: Waktu scan dipercepat karena sistem caching baru yang sangat ringan.
 local AUTO_GENERATOR_CONFIG = {
     AUTO_HIT            = State.AutoGenerator,
     LEAD_TIME           = 0.03,
@@ -609,8 +610,8 @@ local AUTO_GENERATOR_CONFIG = {
     },
     BUTTON_OVERRIDE     = "",
     MARKER_OVERRIDE     = "",
-    RESCAN_SECONDS      = 1.5,
-    BUTTON_REFRESH_SECONDS = 0.4,
+    RESCAN_SECONDS      = 0.5,
+    BUTTON_REFRESH_SECONDS = 0.2,
     PROMPT_FIRE_COOLDOWN   = 1.5,
     PROMPT_FIRE_RANGE      = 20,
 }
@@ -643,7 +644,6 @@ local autoGeneratorPrevSnapshot = nil
 local autoGeneratorHits = 0
 local autoGeneratorStatus = T("waiting_bar")
 local autoGeneratorColorText = "-"
-local autoGeneratorStatusColor = Color3.fromRGB(255, 210, 120)
 
 local function resolveTarget(name)
     if name:match("^Semak_%d+$") or name == "Semak" then return T("target_semak"), "semak" end
@@ -1190,32 +1190,45 @@ local function autoGeneratorColorName(color)
     return T("color_red")
 end
 
+-- OPTIMASI UTAMA: Background caching agar auto generator tidak nge-lag menumpuk saat scanning GUI
+local cachedGuiElements = {}
+task.spawn(function()
+    while true do
+        local elements = {}
+        for _, root in ipairs(autoGeneratorRootList()) do
+            pcall(function()
+                for _, obj in ipairs(root:GetDescendants()) do
+                    if obj:IsA("GuiObject") then
+                        elements[#elements + 1] = obj
+                    end
+                end
+            end)
+        end
+        cachedGuiElements = elements
+        task.wait(1.5) -- Update background setiap 1.5 detik tanpa mengganggu thread utama
+    end
+end)
+
 local function autoGeneratorScanGui()
     local rainbow, rainbowWidth = nil, 0
     local widest, widestWidth = nil, 0
     local viewportHeight = 900
     local camera = Workspace.CurrentCamera
     if camera then viewportHeight = camera.ViewportSize.Y end
-    for _, root in ipairs(autoGeneratorRootList()) do
-        local ok, descendants = pcall(function()
-            return root:GetDescendants()
-        end)
-        if ok and descendants then
-            for _, object in ipairs(descendants) do
-                if object:IsA("GuiObject") and object.Visible then
-                    local size = object.AbsoluteSize
-                    if size.X >= 120 and size.X >= size.Y * 6 then
-                        local gradient = object:FindFirstChildOfClass("UIGradient")
-                        if gradient and autoGeneratorIsRainbow(gradient.Color) then
-                            if size.X > rainbowWidth then
-                                rainbow, rainbowWidth = object, size.X
-                            end
-                        elseif size.Y <= 70 and size.Y >= 6
-                            and (object.AbsolutePosition.Y + size.Y) > viewportHeight * 0.55 then
-                            if size.X > widestWidth then
-                                widest, widestWidth = object, size.X
-                            end
-                        end
+    
+    for _, object in ipairs(cachedGuiElements) do
+        if object and object.Parent and object.Visible then
+            local size = object.AbsoluteSize
+            if size and size.X >= 120 and size.X >= size.Y * 6 then
+                local gradient = object:FindFirstChildOfClass("UIGradient")
+                if gradient and autoGeneratorIsRainbow(gradient.Color) then
+                    if size.X > rainbowWidth then
+                        rainbow, rainbowWidth = object, size.X
+                    end
+                elseif size.Y <= 70 and size.Y >= 6
+                    and (object.AbsolutePosition.Y + size.Y) > viewportHeight * 0.55 then
+                    if size.X > widestWidth then
+                        widest, widestWidth = object, size.X
                     end
                 end
             end
@@ -1235,24 +1248,17 @@ local function autoGeneratorFindButtons()
     if AUTO_GENERATOR_CONFIG.BUTTON_OVERRIDE ~= "" then
         keywords[#keywords + 1] = string.upper(AUTO_GENERATOR_CONFIG.BUTTON_OVERRIDE)
     end
-    for _, root in ipairs(autoGeneratorRootList()) do
-        local ok, descendants = pcall(function()
-            return root:GetDescendants()
-        end)
-        if ok and descendants then
-            for _, object in ipairs(descendants) do
-                if object:IsA("GuiButton") and object.Visible and not seen[object] then
-                    local label = string.upper(tostring(object.Name))
-                    if object:IsA("TextButton") then
-                        label = label .. " " .. string.upper(tostring(object.Text))
-                    end
-                    for _, keyword in ipairs(keywords) do
-                        if string.find(label, keyword, 1, true) then
-                            seen[object] = true
-                            buttons[#buttons + 1] = object
-                            break
-                        end
-                    end
+    for _, object in ipairs(cachedGuiElements) do
+        if object and object.Parent and object:IsA("GuiButton") and object.Visible and not seen[object] then
+            local label = string.upper(tostring(object.Name))
+            if object:IsA("TextButton") then
+                label = label .. " " .. string.upper(tostring(object.Text))
+            end
+            for _, keyword in ipairs(keywords) do
+                if string.find(label, keyword, 1, true) then
+                    seen[object] = true
+                    buttons[#buttons + 1] = object
+                    break
                 end
             end
         end
@@ -1260,28 +1266,32 @@ local function autoGeneratorFindButtons()
     return buttons
 end
 
-local function autoGeneratorSnapshot(scope)
+-- OPTIMASI UTAMA: Snapshot dipangkas hanya mengambil elemen terdekat (bar dan parent-nya) agar super ringan
+local function autoGeneratorSnapshot()
     local snapshot = {}
-    local ok, descendants = pcall(function()
-        return scope:GetDescendants()
-    end)
-    if ok and descendants then
-        for _, object in ipairs(descendants) do
-            if object:IsA("GuiObject") and object.Visible then
-                local okData, position, size = pcall(function()
-                    return object.AbsolutePosition, object.AbsoluteSize
-                end)
-                if okData and position and size then
-                    snapshot[object] = {
-                        x = position.X,
-                        y = position.Y,
-                        w = size.X,
-                        h = size.Y,
-                    }
-                end
+    if not autoGeneratorBar or not autoGeneratorBar.Parent then return snapshot end
+    
+    local function scanObj(obj)
+        if obj and obj.Parent and obj:IsA("GuiObject") and obj.Visible then
+            local pos = obj.AbsolutePosition
+            local size = obj.AbsoluteSize
+            if pos and size then
+                snapshot[obj] = { x = pos.X, y = pos.Y, w = size.X, h = size.Y }
             end
         end
     end
+    
+    scanObj(autoGeneratorBar)
+    for _, child in ipairs(autoGeneratorBar:GetChildren()) do
+        scanObj(child)
+    end
+    local parent = autoGeneratorBar.Parent
+    if parent then
+        for _, child in ipairs(parent:GetChildren()) do
+            scanObj(child)
+        end
+    end
+    
     return snapshot
 end
 
@@ -1395,36 +1405,33 @@ local function updateAutoPerfectGenerator(now)
     if autoGeneratorBar and autoGeneratorBar.Parent then
         if (not autoGeneratorCursor or not autoGeneratorCursor.Parent)
             and now >= autoGeneratorNextSnapTry then
-            local scope = autoGeneratorBar:FindFirstAncestorOfClass("ScreenGui") or autoGeneratorBar.Parent
-            if scope then
-                local currentSnapshot = autoGeneratorSnapshot(scope)
-                if autoGeneratorPrevSnapshot then
-                    local cursorCandidate = nil
-                    if AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE ~= "" then
-                        cursorCandidate = autoGeneratorBar:FindFirstChild(
-                            AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true
-                        ) or (autoGeneratorBar.Parent and autoGeneratorBar.Parent:FindFirstChild(
-                            AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true
-                        ))
-                    end
-                    if not cursorCandidate then
-                        cursorCandidate = autoGeneratorFindCursorFromMotion(
-                            autoGeneratorBar,
-                            currentSnapshot,
-                            autoGeneratorPrevSnapshot
-                        )
-                    end
-                    if cursorCandidate then
-                        autoGeneratorCursor = cursorCandidate
-                        autoGeneratorNextSnapTry = now + 0.15
-                    else
-                        autoGeneratorNextSnapTry = now + 0.05
-                    end
+            local currentSnapshot = autoGeneratorSnapshot()
+            if autoGeneratorPrevSnapshot then
+                local cursorCandidate = nil
+                if AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE ~= "" then
+                    cursorCandidate = autoGeneratorBar:FindFirstChild(
+                        AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true
+                    ) or (autoGeneratorBar.Parent and autoGeneratorBar.Parent:FindFirstChild(
+                        AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true
+                    ))
+                end
+                if not cursorCandidate then
+                    cursorCandidate = autoGeneratorFindCursorFromMotion(
+                        autoGeneratorBar,
+                        currentSnapshot,
+                        autoGeneratorPrevSnapshot
+                    )
+                end
+                if cursorCandidate then
+                    autoGeneratorCursor = cursorCandidate
+                    autoGeneratorNextSnapTry = now + 0.15
                 else
                     autoGeneratorNextSnapTry = now + 0.05
                 end
-                autoGeneratorPrevSnapshot = currentSnapshot
+            else
+                autoGeneratorNextSnapTry = now + 0.05
             end
+            autoGeneratorPrevSnapshot = currentSnapshot
         end
         if autoGeneratorCursor and autoGeneratorCursor.Parent then
             local okPosition, cursorValue = pcall(
