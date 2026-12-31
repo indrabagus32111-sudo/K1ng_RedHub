@@ -514,6 +514,9 @@ local CONFIG = {
 local AUTO_GENERATOR_CONFIG = {
     AUTO_HIT            = State.AutoGenerator,
     LEAD_TIME           = 0.03,
+    LEAD_PING_FACTOR    = 0.5,
+    MAX_LEAD            = 0.12,
+    EDGE_MARGIN         = 0.008,
     HIT_COOLDOWN        = 0.12,
     GREEN_HUE_RANGE     = {0.22, 0.45},
     MIN_SAT             = 0.35,
@@ -1273,13 +1276,64 @@ end
 local function autoGeneratorGradientColorAt(position)
     local gradient = autoGeneratorGradient
     if gradient and gradient.Parent then
-        local t = position - gradient.Offset.X
-        if gradient.Rotation % 360 == 180 then
-            t = 1 - t
-        end
+        -- Posisi warna sebenarnya pada bar: arah gradient (Rotation) dan
+        -- pergeseran (Offset) dihitung penuh, bukan hanya 0/180 derajat.
+        local angle = math.rad(gradient.Rotation)
+        local offset = gradient.Offset
+        local t = 0.5 + (position - 0.5 - offset.X) * math.cos(angle)
+            + (0 - offset.Y) * math.sin(angle)
         return autoGeneratorSampleSequence(gradient.Color, t)
     end
     return nil
+end
+
+-- Klik hanya boleh jika bar pelangi asli terkunci (punya UIGradient pelangi).
+-- Bar cadangan tanpa gradient tidak pernah dipakai untuk klik, supaya tidak
+-- salah klik saat warna sebenarnya merah.
+local function autoGeneratorRainbowReady()
+    return autoGeneratorBarIsRainbow
+        and autoGeneratorGradient ~= nil
+        and autoGeneratorGradient.Parent ~= nil
+end
+
+local function autoGeneratorLeadTime()
+    local ping = 0
+    pcall(function()
+        ping = LocalPlayer:GetNetworkPing() or 0
+    end)
+    return math.clamp(
+        AUTO_GENERATOR_CONFIG.LEAD_TIME + ping * AUTO_GENERATOR_CONFIG.LEAD_PING_FACTOR,
+        0.02,
+        AUTO_GENERATOR_CONFIG.MAX_LEAD
+    )
+end
+
+local autoGeneratorDebugKey = nil
+local function autoGeneratorDebugReport()
+    local bar, cursor, gradient = autoGeneratorBar, autoGeneratorCursor, autoGeneratorGradient
+    if not bar or not cursor then return end
+    local key = tostring(bar) .. "|" .. tostring(cursor)
+    if key == autoGeneratorDebugKey then return end
+    autoGeneratorDebugKey = key
+    pcall(function()
+        local points = {}
+        if gradient then
+            for _, k in ipairs(gradient.Color.Keypoints) do
+                points[#points + 1] = string.format(
+                    "%.2f=%d,%d,%d", k.Time,
+                    math.floor(k.Value.R * 255), math.floor(k.Value.G * 255), math.floor(k.Value.B * 255)
+                )
+            end
+        end
+        print("[Suki Hub] bar: " .. bar:GetFullName())
+        print("[Suki Hub] marker: " .. cursor:GetFullName() .. " (" .. cursor.ClassName .. ")")
+        if gradient then
+            print(string.format(
+                "[Suki Hub] gradient rot=%.0f offset=%.2f,%.2f keys: %s",
+                gradient.Rotation, gradient.Offset.X, gradient.Offset.Y, table.concat(points, " ")
+            ))
+        end
+    end)
 end
 
 local function autoGeneratorGreenAt(position)
@@ -1534,11 +1588,19 @@ local function updateAutoPerfectGenerator(now)
                 autoGeneratorLastT = position
                 autoGeneratorLastSampleTime = now
                 local predicted = math.clamp(
-                    position + autoGeneratorVelocity * AUTO_GENERATOR_CONFIG.LEAD_TIME,
+                    position + autoGeneratorVelocity * autoGeneratorLeadTime(),
                     0,
                     1
                 )
-                greenNow = autoGeneratorGreenAt(position) and autoGeneratorGreenAt(predicted)
+                local margin = AUTO_GENERATOR_CONFIG.EDGE_MARGIN
+                -- Hijau harus terpenuhi di posisi sekarang, posisi prediksi, dan
+                -- sedikit di kiri/kanan prediksi (menghindari klik di tepi merah).
+                greenNow = autoGeneratorRainbowReady()
+                    and autoGeneratorGreenAt(position)
+                    and autoGeneratorGreenAt(predicted)
+                    and autoGeneratorGreenAt(math.clamp(predicted - margin, 0, 1))
+                    and autoGeneratorGreenAt(math.clamp(predicted + margin, 0, 1))
+                autoGeneratorDebugReport()
                 if autoGeneratorGradient then
                     local okColor, sampledColor = pcall(
                         autoGeneratorSampleSequence,
@@ -1800,6 +1862,8 @@ if isSurvivalPlace then
     end)
 end
 
+local setAutoKeran
+do
 local KERAN_TERMS = {"tap", "keran", "paip", "faucet"}
 local KERAN_CFG = {
     FlySpeed = 70,
@@ -2028,7 +2092,7 @@ local function runKeran(myToken)
     end
 end
 
-local function setAutoKeran(enabled)
+function setAutoKeran(enabled)
     keranActive = enabled
     keranToken = keranToken + 1
     State.AutoKeran = enabled
@@ -2042,19 +2106,22 @@ local function setAutoKeran(enabled)
         end
     end
 end
+end
 
+local setAutoSekring
+do
 local FUSE_TERMS = {"fuse", "fius", "sekring"}
 local FUSE_BOX_TERMS = {
     "kotakfius", "kotak fius", "kotak_fius", "kotakfuse", "kotak fuse",
     "kotaksekring", "kotak sekring", "fusebox", "fuse box", "fuse_box"
 }
 local FUSE_CFG = {
-    FlySpeed = 70,
+    FlySpeed = 120,
     MinDur = 0.1,
     MaxDur = 3.0,
     Offset = Vector3.new(0, 3, 0),
-    ArriveHold = 0.1,
-    ScanInterval = 1.5,
+    ArriveHold = 0.05,
+    ScanInterval = 0.5,
     CdRadius = 0.7,
     CdMaxActivation = 25,
     TakeTimeout = 3,
@@ -2200,16 +2267,62 @@ local function fuseTriggerCD(cd, maxActivation)
     return fired
 end
 
+-- Seluruh map dipantau: setiap prompt/ClickDetector sekring yang ada di map
+-- (atau baru muncul) langsung dicatat, jadi tidak perlu scan ulang saat mencari.
+local fuseCache = {}
+local fuseWatching = false
+
+local function fuseRegister(obj)
+    if not obj or not obj.Parent then
+        return
+    end
+    if obj:IsA("ProximityPrompt") then
+        if fusePromptMatches(obj) then
+            fuseCache[obj] = true
+        end
+    elseif obj:IsA("ClickDetector") then
+        if fuseClickDetectorMatches(obj) then
+            fuseCache[obj] = true
+        end
+    end
+end
+
+local function fuseFullScan()
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
+            fuseRegister(obj)
+        end
+    end
+end
+
+local function fuseEnsureWatch()
+    if fuseWatching then
+        return
+    end
+    fuseWatching = true
+    Workspace.DescendantAdded:Connect(function(obj)
+        if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
+            task.defer(fuseRegister, obj)
+        end
+    end)
+    Workspace.DescendantRemoving:Connect(function(obj)
+        fuseCache[obj] = nil
+    end)
+end
+
 local function fuseScanTargets(skipUntil)
     local hrp = getRoot()
     local origin = hrp and hrp.Position or Vector3.zero
     local now = os.clock()
     local targets = {}
     local seen = {}
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        local isPrompt = obj:IsA("ProximityPrompt")
-        local isClick = obj:IsA("ClickDetector")
-        if (isPrompt and fusePromptMatches(obj)) or (isClick and fuseClickDetectorMatches(obj)) then
+    for obj in pairs(fuseCache) do
+        local valid = obj.Parent ~= nil
+            and ((obj:IsA("ProximityPrompt") and fusePromptMatches(obj))
+                or (obj:IsA("ClickDetector") and fuseClickDetectorMatches(obj)))
+        if not valid then
+            fuseCache[obj] = nil
+        else
             local part = fuseGetPart(obj)
             if part and part.Parent and not seen[part]
                 and not (skipUntil[part] and skipUntil[part] > now) then
@@ -2406,7 +2519,15 @@ end
 
 local function runSekring(myToken)
     local skipUntil = {}
+    fuseEnsureWatch()
+    fuseFullScan()
+    local nextFullScan = os.clock() + 2
     while fuseAlive(myToken) do
+        -- Cek ulang seluruh map berkala (menangkap sekring yang namanya berubah).
+        if os.clock() >= nextFullScan then
+            nextFullScan = os.clock() + 2
+            fuseFullScan()
+        end
         if not getRoot() then
             fuseWait(0.3, myToken)
         else
@@ -2414,7 +2535,7 @@ local function runSekring(myToken)
             if not carrying then
                 local targets = fuseScanTargets(skipUntil)
                 if #targets == 0 then
-                    fuseWait(FUSE_CFG.ScanInterval, myToken)
+                    fuseWait(0.2, myToken)
                 else
                     local t = targets[1]
                     local arrived = fuseFlyTo(t, myToken)
@@ -2448,7 +2569,7 @@ local function runSekring(myToken)
     end
 end
 
-local function setAutoSekring(enabled)
+function setAutoSekring(enabled)
     sekringActive = enabled
     sekringToken = sekringToken + 1
     State.AutoSekring = enabled
@@ -2461,6 +2582,7 @@ local function setAutoSekring(enabled)
             hrp.Anchored = false
         end
     end
+end
 end
 
 local Window = Library:Window({
