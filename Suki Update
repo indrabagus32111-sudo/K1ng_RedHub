@@ -84,23 +84,15 @@ local Tr = {
     en = {
         unsupported_place = "PlaceId not supported by this script.",
         unsupported_warn = "PlaceId not supported: ",
-        survival_sub = "Survival Event & OPAH",
-        opah_sub = "Night with OPAH",
         esp_semak = "ESP Bush",
         esp_generator = "ESP Generator",
         esp_oyen = "ESP Oyen",
-        esp_others = "ESP Others",
         esp_opah = "ESP Opah",
         esp_player = "ESP Player",
         target_semak = "Bush",
         target_generator = "Generator",
         target_oyen = "Oyen",
-        tp_nearest_player = "TP to Nearest Player",
-        tp_to_opah = "TP to Opah",
         tp_to_oyen = "TP to Oyen",
-        tp_nearest_semak = "TP to Nearest Bush",
-        tp_nearest_generator = "TP to Nearest Generator",
-        tp_final_pos = "TP to Final Position",
         auto_perfect_gen = "Auto Perfect Generator",
         auto_oyen = "Auto Oyen",
         auto_keran = "Auto Keran",
@@ -145,23 +137,15 @@ local Tr = {
     id = {
         unsupported_place = "PlaceId tidak didukung oleh script ini.",
         unsupported_warn = "PlaceId tidak didukung: ",
-        survival_sub = "Survival Event & OPAH",
-        opah_sub = "Malam bersama OPAH",
         esp_semak = "ESP Semak",
         esp_generator = "ESP Generator",
         esp_oyen = "ESP Oyen",
-        esp_others = "ESP Lain-lain",
         esp_opah = "ESP Opah",
         esp_player = "ESP Player",
         target_semak = "Semak",
         target_generator = "Generator",
         target_oyen = "Oyen",
-        tp_nearest_player = "TP ke Player Terdekat",
-        tp_to_opah = "TP ke Opah",
         tp_to_oyen = "TP ke Oyen",
-        tp_nearest_semak = "TP ke Semak Terdekat",
-        tp_nearest_generator = "TP ke Generator Terdekat",
-        tp_final_pos = "TP ke Posisi Akhir",
         auto_perfect_gen = "Auto Perfect Generator",
         auto_oyen = "Auto Oyen",
         auto_keran = "Auto Keran",
@@ -206,23 +190,15 @@ local Tr = {
     my = {
         unsupported_place = "PlaceId tidak disokong oleh skrip ini.",
         unsupported_warn = "PlaceId tidak disokong: ",
-        survival_sub = "Acara Survival & OPAH",
-        opah_sub = "Malam bersama OPAH",
         esp_semak = "ESP Semak",
         esp_generator = "ESP Penjana",
         esp_oyen = "ESP Oyen",
-        esp_others = "ESP Lain-lain",
         esp_opah = "ESP Opah",
         esp_player = "ESP Pemain",
         target_semak = "Semak",
         target_generator = "Penjana",
         target_oyen = "Oyen",
-        tp_nearest_player = "TP ke Pemain Terdekat",
-        tp_to_opah = "TP ke Opah",
         tp_to_oyen = "TP ke Oyen",
-        tp_nearest_semak = "TP ke Semak Terdekat",
-        tp_nearest_generator = "TP ke Penjana Terdekat",
-        tp_final_pos = "TP ke Kedudukan Akhir",
         auto_perfect_gen = "Auto Perfect Generator",
         auto_oyen = "Auto Oyen",
         auto_keran = "Auto Keran",
@@ -575,18 +551,6 @@ local GROUPS = {
     semak     = { enabled = true, baseColor = Color3.fromRGB(0, 255, 100), label = T("esp_semak") },
     generator = { enabled = true, baseColor = Color3.fromRGB(0, 150, 255), label = T("esp_generator") },
     oyen      = { enabled = true, baseColor = Color3.fromRGB(255, 165, 0), label = T("esp_oyen") },
-    lainlain  = { enabled = true, baseColor = Color3.fromRGB(0, 200, 255), label = T("esp_others") },
-}
-
-local OTHER_TARGETS = {
-    BukuRutinImam    = true,
-    EmergencyShop    = true,
-    ConsolePrompt    = true,
-    DoorButton_Left  = true,
-    DoorButton_Right = true,
-    KotakFius        = true,
-    Left             = true,
-    Right            = true,
 }
 
 local CONFIG = {
@@ -655,7 +619,6 @@ local function resolveTarget(name)
     if name:match("^Semak_%d+$") or name == "Semak" then return T("target_semak"), "semak" end
     if name:match("^Genset") then return T("target_generator"), "generator" end
     if name == "Oyen" then return T("target_oyen"), "oyen" end
-    if OTHER_TARGETS[name] then return name, "lainlain" end
     return nil, nil
 end
 
@@ -742,88 +705,6 @@ local function teleportToEnd()
         hrp.CFrame = CFrame.new(OYEN_END_POS)
         hrp.AssemblyLinearVelocity = Vector3.zero
     end
-end
-
-local function teleportToEntity(inst)
-    if not inst then return false end
-    local pos = getSurvPosition(inst)
-    if not pos then return false end
-    local hrp = getRoot()
-    if not hrp then return false end
-    hrp.Anchored = false
-    hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
-    hrp.AssemblyLinearVelocity = Vector3.zero
-    return true
-end
-
-local function teleportToNearestGroup(groupKey)
-    local hrp = getRoot()
-    if not hrp then return false end
-    local nearest, nearestDist = nil, math.huge
-    for inst, data in pairs(espData) do
-        if data.group == groupKey and inst and inst.Parent then
-            local pos = getSurvPosition(inst)
-            if pos then
-                local d = (pos - hrp.Position).Magnitude
-                if d < nearestDist then
-                    nearestDist = d
-                    nearest = inst
-                end
-            end
-        end
-    end
-    if nearest then
-        return teleportToEntity(nearest)
-    end
-    return false
-end
-
-local function teleportToNearestPlayer()
-    local hrp = getRoot()
-    if not hrp then return false end
-    local nearest, nearestDist = nil, math.huge
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer then
-            local char = player.Character
-            local targetHrp = char and char:FindFirstChild("HumanoidRootPart")
-            if targetHrp then
-                local d = (targetHrp.Position - hrp.Position).Magnitude
-                if d < nearestDist then
-                    nearestDist = d
-                    nearest = targetHrp
-                end
-            end
-        end
-    end
-    if nearest then
-        hrp.Anchored = false
-        hrp.CFrame = nearest.CFrame + Vector3.new(0, 3, 0)
-        hrp.AssemblyLinearVelocity = Vector3.zero
-        return true
-    end
-    return false
-end
-
-local function teleportToEndPos()
-    local hrp = getRoot()
-    if not hrp then return false end
-    hrp.Anchored = false
-    hrp.CFrame = CFrame.new(OYEN_END_POS)
-    hrp.AssemblyLinearVelocity = Vector3.zero
-    return true
-end
-
-local function teleportToOpah()
-    local opah = Workspace:FindFirstChild("Opah")
-    if not opah then return false end
-    local root = opah:FindFirstChild("HumanoidRootPart") or opah:FindFirstChildWhichIsA("BasePart", true)
-    if not root then return false end
-    local hrp = getRoot()
-    if not hrp then return false end
-    hrp.Anchored = false
-    hrp.CFrame = CFrame.new(root.Position + Vector3.new(0, 5, 0))
-    hrp.AssemblyLinearVelocity = Vector3.zero
-    return true
 end
 
 local function startAutoOyen(oyenInst)
@@ -2123,7 +2004,7 @@ end
 
 local Window = Library:Window({
     Title = "Suki Hub",
-    Subtitle = isSurvivalPlace and T("survival_sub") or T("opah_sub"),
+    Subtitle = "Chapter 2",
     Discord = "discord.gg/5yUeQTSxG",
     Logo = "rbxassetid://99822358250705"
 })
@@ -2165,58 +2046,21 @@ if isSurvivalPlace then
     addSurvivalEspToggle(T("esp_semak"), "semak")
     addSurvivalEspToggle(T("esp_generator"), "generator")
     addSurvivalEspToggle(T("esp_oyen"), "oyen")
-    addSurvivalEspToggle(T("esp_others"), "lainlain")
 end
 
 local TeleportTab = Window:AddTab({
     Name = "Teleport",
-    Icon = "rbxassetid://10747373176"
+    Icon = "rbxassetid://10709782230"
 })
 
 local TeleportSection = TeleportTab:AddSection("Teleport", true)
 
 TeleportSection:AddButton({
-    Title = T("tp_nearest_player"),
+    Title = T("tp_to_oyen"),
     Callback = function()
-        teleportToNearestPlayer()
+        flyToOyen()
     end
 })
-
-if isOpahPlace then
-    TeleportSection:AddButton({
-        Title = T("tp_to_opah"),
-        Callback = function()
-            teleportToOpah()
-        end
-    })
-end
-
-if isSurvivalPlace then
-    TeleportSection:AddButton({
-        Title = T("tp_to_oyen"),
-        Callback = function()
-            flyToOyen()
-        end
-    })
-    TeleportSection:AddButton({
-        Title = T("tp_nearest_semak"),
-        Callback = function()
-            teleportToNearestGroup("semak")
-        end
-    })
-    TeleportSection:AddButton({
-        Title = T("tp_nearest_generator"),
-        Callback = function()
-            teleportToNearestGroup("generator")
-        end
-    })
-    TeleportSection:AddButton({
-        Title = T("tp_final_pos"),
-        Callback = function()
-            teleportToEndPos()
-        end
-    })
-end
 
 local AutoTab = Window:AddTab({
     Name = "Auto",
