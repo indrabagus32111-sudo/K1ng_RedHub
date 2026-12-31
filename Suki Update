@@ -17,6 +17,7 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
+local StarterGui = game:GetService("StarterGui")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -102,7 +103,20 @@ local Tr = {
         fullbright = "Fullbright",
         suggestions = "Suggestions for Suki Hub",
         here_label = "HERE",
-        error_label = "ERROR",
+        color_white_gray = "WHITE/GRAY",
+        color_red = "RED",
+        color_orange = "ORANGE",
+        color_yellow = "YELLOW",
+        color_green = "GREEN",
+        color_cyan = "CYAN",
+        color_blue = "BLUE",
+        color_purple = "PURPLE",
+        not_yet = "not yet",
+        bar_not_found = "Bar not found yet",
+        searching_marker = "Searching for marker...",
+        bar_detected = "Bar detected (%d hits)",
+        auto_gen_off_status = "Auto generator OFF",
+        waiting_bar = "Waiting for generator bar..."
     },
     id = {
         unsupported_warn = "PlaceId tidak didukung: ",
@@ -126,7 +140,20 @@ local Tr = {
         fullbright = "Fullbright",
         suggestions = "Suggestions for Suki Hub",
         here_label = "HERE",
-        error_label = "ERROR",
+        color_white_gray = "PUTIH/ABU",
+        color_red = "MERAH",
+        color_orange = "ORANGE",
+        color_yellow = "KUNING",
+        color_green = "HIJAU",
+        color_cyan = "CYAN",
+        color_blue = "BIRU",
+        color_purple = "UNGU",
+        not_yet = "belum",
+        bar_not_found = "Bar belum ditemukan",
+        searching_marker = "Mencari penanda...",
+        bar_detected = "Bar terdeteksi (%d hit)",
+        auto_gen_off_status = "Auto generator OFF",
+        waiting_bar = "Menunggu bar generator..."
     },
     my = {
         unsupported_warn = "PlaceId tidak disokong: ",
@@ -150,7 +177,20 @@ local Tr = {
         fullbright = "Fullbright",
         suggestions = "Cadangan untuk Suki Hub",
         here_label = "DI SINI",
-        error_label = "RALAT",
+        color_white_gray = "PUTIH/KELABU",
+        color_red = "MERAH",
+        color_orange = "OREN",
+        color_yellow = "KUNING",
+        color_green = "HIJAU",
+        color_cyan = "SIAN",
+        color_blue = "BIRU",
+        color_purple = "UNGU",
+        not_yet = "belum lagi",
+        bar_not_found = "Bar belum dijumpai",
+        searching_marker = "Mencari penanda...",
+        bar_detected = "Bar dikesan (%d hit)",
+        auto_gen_off_status = "Auto penjana OFF",
+        waiting_bar = "Menunggu bar penjana..."
     }
 }
 
@@ -175,6 +215,9 @@ local OPAH_PLACE_IDS = {
 
 local isSurvivalPlace = (game.PlaceId == SURVIVAL_PLACE_ID)
 local isOpahPlace = (OPAH_PLACE_IDS[game.PlaceId] == true)
+
+-- Semua notifikasi dimatikan: fungsi ini sengaja kosong.
+local function sendRobloxNotif() end
 
 if not isSurvivalPlace and not isOpahPlace then
     warn(T("unsupported_warn") .. tostring(game.PlaceId))
@@ -227,7 +270,8 @@ local function saveConfig()
 end
 
 loadConfig()
-State.AutoGenerator = false -- always start OFF, ignore saved config
+-- Auto Perfect Generator selalu OFF saat script baru dijalankan.
+State.AutoGenerator = false
 
 local originalLighting = {
     Brightness = Lighting.Brightness,
@@ -466,7 +510,7 @@ local CONFIG = {
 local AUTO_GENERATOR_CONFIG = {
     AUTO_HIT            = State.AutoGenerator,
     LEAD_TIME           = 0.03,
-    HIT_COOLDOWN        = 0.07,
+    HIT_COOLDOWN        = 0.12,
     GREEN_HUE_RANGE     = {0.22, 0.45},
     MIN_SAT             = 0.35,
     MIN_VAL             = 0.30,
@@ -478,8 +522,11 @@ local AUTO_GENERATOR_CONFIG = {
     },
     BUTTON_OVERRIDE     = "",
     MARKER_OVERRIDE     = "",
+    -- Dipercepat: deteksi bar pelangi dicek tiap 0.02 detik (sebelumnya 0.04).
     RESCAN_SECONDS      = 0.02,
-    BUTTON_REFRESH_SECONDS = 0.08,
+    -- Dipercepat: kalau yang terkunci baru bar cadangan, cek bar pelangi tiap 0.05 detik.
+    FALLBACK_RESCAN_SECONDS = 0.05,
+    BUTTON_REFRESH_SECONDS = 0.15,
 }
 
 local CLICK_DISTANCE = 0.5
@@ -491,6 +538,7 @@ local savedCharRef = nil
 local autoToken = 0
 local autoActive = false
 local autoTarget = nil
+local oyenPlacedNotified = false
 
 local autoGeneratorEnabled = State.AutoGenerator
 local autoGeneratorBar = nil
@@ -506,24 +554,15 @@ local autoGeneratorLastSampleTime = nil
 local autoGeneratorLastFire = -100
 local autoGeneratorPrevSnapshot = nil
 local autoGeneratorHits = 0
+local autoGeneratorStatus = T("waiting_bar")
+local autoGeneratorColorText = "-"
+local autoGeneratorStatusColor = Color3.fromRGB(255, 210, 120)
 local autoGeneratorBarIsRainbow = false
 local autoGeneratorBarScope = nil
 local autoGeneratorGreenZones = nil
 local autoGeneratorNextGreenRefresh = 0
 local autoGeneratorScanDirty = true
 local autoGeneratorWatchedGuis = {}
-local autoGeneratorCachedBar = nil
-local autoGeneratorCachedCursor = nil
-local autoGeneratorCachedButtons = nil
-local autoGeneratorNextCacheScan = 0
-local autoGeneratorCacheAttempts = 0
-local autoGeneratorSnapAttempts = 0
-local autoGeneratorGreenIntervals = nil
-local autoGeneratorGreenGradient = nil
-local autoGeneratorPressButton = nil
-local autoGeneratorPressSignals = nil
-local autoGeneratorButtonMatchCache = setmetatable({}, {__mode = "k"})
-local autoGeneratorRainbowCache = setmetatable({}, {__mode = "k"})
 
 local function resolveTarget(name)
     if name:match("^Semak_%d+$") or name == "Semak" then return T("target_semak"), "semak" end
@@ -811,6 +850,10 @@ local function applyToggle()
     end
 end
 
+local function autoGeneratorRootList()
+    return {PlayerGui}
+end
+
 local function autoGeneratorCollectVisible(node, out)
     for _, child in ipairs(node:GetChildren()) do
         if child.Name == "OpahX_ESP" then
@@ -858,28 +901,20 @@ local function autoGeneratorChainVisible(object)
 end
 
 local function autoGeneratorButtonMatches(object)
-    local text = object:IsA("TextButton") and object.Text or ""
-    local cached = autoGeneratorButtonMatchCache[object]
-    if cached and cached.text == text then
-        return cached.result
-    end
     local label = string.upper(tostring(object.Name))
-    if text ~= "" then
-        label = label .. " " .. string.upper(text)
+    if object:IsA("TextButton") then
+        label = label .. " " .. string.upper(tostring(object.Text))
     end
-    local result = false
     for _, keyword in ipairs(AUTO_GENERATOR_CONFIG.BUTTON_KEYWORDS) do
         if string.find(label, keyword, 1, true) then
-            result = true
-            break
+            return true
         end
     end
-    if not result and AUTO_GENERATOR_CONFIG.BUTTON_OVERRIDE ~= ""
+    if AUTO_GENERATOR_CONFIG.BUTTON_OVERRIDE ~= ""
         and string.find(label, string.upper(AUTO_GENERATOR_CONFIG.BUTTON_OVERRIDE), 1, true) then
-        result = true
+        return true
     end
-    autoGeneratorButtonMatchCache[object] = {text = text, result = result}
-    return result
+    return false
 end
 
 local function autoGeneratorFireSignal(sig)
@@ -900,19 +935,7 @@ end
 
 local function autoGeneratorPress(button)
     if not button or not button.Parent then return false end
-    if autoGeneratorPressButton == button and autoGeneratorPressSignals then
-        local firedCached = false
-        for _, signal in ipairs(autoGeneratorPressSignals) do
-            if autoGeneratorFireSignal(signal) then
-                firedCached = true
-            end
-        end
-        if firedCached then return true end
-        autoGeneratorPressButton = nil
-        autoGeneratorPressSignals = nil
-    end
     local fired = false
-    local signals = {}
     for _, eventName in ipairs({"Activated", "MouseButton1Click", "MouseButton1Down"}) do
         local signal = button[eventName]
         if signal then
@@ -920,19 +943,14 @@ local function autoGeneratorPress(button)
             if count == nil or count > 0 then
                 if autoGeneratorFireSignal(signal) then
                     fired = true
-                    signals[#signals + 1] = signal
                 end
-                if count == nil then
+                if autoGeneratorHasConnections(signal) == nil then
                     break
                 end
             end
         end
     end
-    if fired then
-        autoGeneratorPressButton = button
-        autoGeneratorPressSignals = signals
-        return true
-    end
+    if fired then return true end
     local mouseClick = rawget(_G, "mouse1click")
     if type(mouseClick) ~= "function" then
         mouseClick = mouse1click
@@ -975,16 +993,6 @@ local function autoGeneratorIsRainbow(sequence)
     return false
 end
 
-local function autoGeneratorGradientIsRainbow(gradient)
-    local cached = autoGeneratorRainbowCache[gradient]
-    if cached ~= nil then
-        return cached
-    end
-    local result = autoGeneratorIsRainbow(gradient.Color)
-    autoGeneratorRainbowCache[gradient] = result
-    return result
-end
-
 local function autoGeneratorSampleSequence(sequence, timePosition)
     timePosition = math.clamp(timePosition, 0, 1)
     local keypoints = sequence.Keypoints
@@ -1010,41 +1018,85 @@ local function autoGeneratorIsGreen(color)
         and value >= AUTO_GENERATOR_CONFIG.MIN_VAL
 end
 
+-- Warna merah (dipakai sebagai pengaman: merah tidak pernah diklik).
+local function autoGeneratorIsRed(color)
+    local hue, saturation, value = Color3.toHSV(color)
+    return (hue < 0.05 or hue > 0.95)
+        and saturation >= AUTO_GENERATOR_CONFIG.MIN_SAT
+        and value >= AUTO_GENERATOR_CONFIG.MIN_VAL
+end
+
+local function autoGeneratorColorName(color)
+    local hue, saturation = Color3.toHSV(color)
+    if saturation < 0.25 then return T("color_white_gray") end
+    if hue < 0.05 or hue > 0.95 then return T("color_red") end
+    if hue < 0.11 then return T("color_orange") end
+    if hue < 0.19 then return T("color_yellow") end
+    if hue < 0.45 then return T("color_green") end
+    if hue < 0.55 then return T("color_cyan") end
+    if hue < 0.70 then return T("color_blue") end
+    if hue < 0.86 then return T("color_purple") end
+    return T("color_red")
+end
+
+local function autoGeneratorIsShown(object)
+    if not object or not object.Parent then
+        return false
+    end
+    local node = object
+    while node and node ~= game do
+        if node:IsA("GuiObject") and not node.Visible then
+            return false
+        end
+        if node:IsA("LayerCollector") and not node.Enabled then
+            return false
+        end
+        if node:IsA("CanvasGroup") and node.GroupTransparency >= 0.99 then
+            return false
+        end
+        node = node.Parent
+    end
+    local corner = object.AbsolutePosition
+    local size = object.AbsoluteSize
+    if size.X < 1 or size.Y < 1 then
+        return false
+    end
+    local camera = Workspace.CurrentCamera
+    if camera then
+        local view = camera.ViewportSize
+        if corner.X >= view.X or corner.Y >= view.Y
+            or corner.X + size.X <= 0 or corner.Y + size.Y <= -60 then
+            return false
+        end
+    end
+    return true
+end
+
 local function autoGeneratorScanGui()
+    -- One pruned pass over PlayerGui finds the bar and its button together.
     local visible = autoGeneratorCollectVisible(PlayerGui, {})
     local rainbow, rainbowWidth = nil, 0
     local widest, widestWidth = nil, 0
     local buttons = {}
-    local viewX, viewY = 1280, 900
+    local viewportHeight = 900
     local camera = Workspace.CurrentCamera
-    if camera then
-        viewX = camera.ViewportSize.X
-        viewY = camera.ViewportSize.Y
-    end
-    local confidentRainbow = false
+    if camera then viewportHeight = camera.ViewportSize.Y end
     for _, object in ipairs(visible) do
-        local position = object.AbsolutePosition
+        if object:IsA("GuiButton") and autoGeneratorNearScreen(object)
+            and autoGeneratorButtonMatches(object) then
+            buttons[#buttons + 1] = object
+        end
         local size = object.AbsoluteSize
-        if size.X >= 1 and size.Y >= 1
-            and position.X < viewX + 80 and position.Y < viewY + 80
-            and position.X + size.X > -80 and position.Y + size.Y > -80 then
-            if object:IsA("GuiButton") and autoGeneratorButtonMatches(object) then
-                buttons[#buttons + 1] = object
-            end
-            if not confidentRainbow and size.X >= 120 and size.X >= size.Y * 6 then
-                local gradient = object:FindFirstChildOfClass("UIGradient")
-                if gradient and autoGeneratorGradientIsRainbow(gradient) then
-                    if size.X > rainbowWidth then
-                        rainbow, rainbowWidth = object, size.X
-                        if size.X >= viewX * 0.35 then
-                            confidentRainbow = true
-                        end
-                    end
-                elseif size.Y <= 70 and size.Y >= 6
-                    and (position.Y + size.Y) > viewY * 0.45 then
-                    if size.X > widestWidth then
-                        widest, widestWidth = object, size.X
-                    end
+        if size.X >= 120 and size.X >= size.Y * 6 and autoGeneratorNearScreen(object) then
+            local gradient = object:FindFirstChildOfClass("UIGradient")
+            if gradient and autoGeneratorIsRainbow(gradient.Color) then
+                if size.X > rainbowWidth then
+                    rainbow, rainbowWidth = object, size.X
+                end
+            elseif size.Y <= 70 and size.Y >= 6
+                and (object.AbsolutePosition.Y + size.Y) > viewportHeight * 0.45 then
+                if size.X > widestWidth then
+                    widest, widestWidth = object, size.X
                 end
             end
         end
@@ -1080,8 +1132,6 @@ local function autoGeneratorFindButtons(scope)
 end
 
 local function autoGeneratorSnapshot(scope, barObject)
-    -- Only objects that could be the marker: near the bar, not huge.
-    -- The old version snapshotted the whole ScreenGui every try.
     local snapshot = {}
     if not scope or not barObject or not barObject.Parent then
         return snapshot
@@ -1165,53 +1215,6 @@ local function autoGeneratorFindCursorByName(snapshot)
     return nil
 end
 
-local function autoGeneratorCacheHiddenBar()
-    if autoGeneratorCachedBar and autoGeneratorCachedBar.Parent then
-        return true
-    end
-    autoGeneratorCachedBar = nil
-    autoGeneratorCachedCursor = nil
-    autoGeneratorCachedButtons = nil
-    local best, bestWidth = nil, 0
-    for _, object in ipairs(PlayerGui:GetDescendants()) do
-        if object:IsA("GuiObject") then
-            local size = object.AbsoluteSize
-            if size.X >= 120 and size.X >= size.Y * 6 and size.X > bestWidth then
-                local gradient = object:FindFirstChildOfClass("UIGradient")
-                if gradient and autoGeneratorGradientIsRainbow(gradient) then
-                    best, bestWidth = object, size.X
-                end
-            end
-        end
-    end
-    if not best then
-        return false
-    end
-    autoGeneratorCachedBar = best
-    autoGeneratorCachedButtons = {}
-    local scope = best:FindFirstAncestorOfClass("ScreenGui") or best.Parent
-    if scope then
-        for _, object in ipairs(scope:GetDescendants()) do
-            if object:IsA("GuiButton") and autoGeneratorButtonMatches(object) then
-                autoGeneratorCachedButtons[#autoGeneratorCachedButtons + 1] = object
-            end
-            if not autoGeneratorCachedCursor and object ~= best
-                and object:IsA("GuiObject")
-                and not object:IsA("TextLabel") and not object:IsA("GuiButton")
-                and object.AbsoluteSize.X <= bestWidth * 0.2 then
-                local name = string.upper(tostring(object.Name))
-                for _, word in ipairs(AUTO_GENERATOR_MARKER_WORDS) do
-                    if string.find(name, word, 1, true) then
-                        autoGeneratorCachedCursor = object
-                        break
-                    end
-                end
-            end
-        end
-    end
-    return true
-end
-
 local function autoGeneratorCursorPosition(barObject, cursorObject)
     local position = cursorObject.AbsolutePosition
     local size = cursorObject.AbsoluteSize
@@ -1261,63 +1264,26 @@ local function autoGeneratorGreenZoneAt(position)
     return false
 end
 
-local function autoGeneratorComputeGreenIntervals(gradient)
-    local intervals = {}
-    local steps = 256
-    local function greenAtT(t)
-        return autoGeneratorIsGreen(autoGeneratorSampleSequence(gradient.Color, t))
-    end
-    local prevT = 0
-    local prevGreen = greenAtT(0)
-    local startT = prevGreen and 0 or nil
-    for i = 1, steps do
-        local t = i / steps
-        local green = greenAtT(t)
-        if green ~= prevGreen then
-            local lo, hi = prevT, t
-            for _ = 1, 10 do
-                local mid = (lo + hi) * 0.5
-                if greenAtT(mid) == prevGreen then
-                    lo = mid
-                else
-                    hi = mid
-                end
-            end
-            local boundary = (lo + hi) * 0.5
-            if green then
-                startT = boundary
-            else
-                intervals[#intervals + 1] = {startT or 0, boundary}
-                startT = nil
-            end
-            prevGreen = green
-        end
-        prevT = t
-    end
-    if startT then
-        intervals[#intervals + 1] = {startT, 1}
-    end
-    return intervals
-end
-
-local function autoGeneratorGreenAt(position)
+local function autoGeneratorGradientColorAt(position)
     local gradient = autoGeneratorGradient
     if gradient and gradient.Parent then
-        if autoGeneratorGreenGradient ~= gradient or not autoGeneratorGreenIntervals then
-            autoGeneratorGreenGradient = gradient
-            autoGeneratorGreenIntervals = autoGeneratorComputeGreenIntervals(gradient)
-        end
         local t = position - gradient.Offset.X
         if gradient.Rotation % 360 == 180 then
             t = 1 - t
         end
-        t = math.clamp(t, 0, 1)
-        for _, interval in ipairs(autoGeneratorGreenIntervals) do
-            if t >= interval[1] and t <= interval[2] then
-                return true
-            end
+        return autoGeneratorSampleSequence(gradient.Color, t)
+    end
+    return nil
+end
+
+local function autoGeneratorGreenAt(position)
+    local color = autoGeneratorGradientColorAt(position)
+    if color then
+        -- Merah tidak pernah dianggap hijau, jadi tidak pernah diklik.
+        if autoGeneratorIsRed(color) then
+            return false
         end
-        return false
+        return autoGeneratorIsGreen(color)
     end
     return autoGeneratorGreenZoneAt(position)
 end
@@ -1338,65 +1304,15 @@ local function resetAutoGeneratorTracking()
     autoGeneratorBarScope = nil
     autoGeneratorGreenZones = nil
     autoGeneratorNextGreenRefresh = 0
-    autoGeneratorSnapAttempts = 0
-    autoGeneratorCacheAttempts = 0
-    autoGeneratorNextCacheScan = 0
     autoGeneratorScanDirty = true
+    autoGeneratorStatus = T("waiting_bar")
+    autoGeneratorColorText = "-"
 end
 
 local function updateAutoPerfectGenerator(now)
     if not autoGeneratorEnabled then return end
     if autoGeneratorBar and not autoGeneratorChainVisible(autoGeneratorBar) then
         resetAutoGeneratorTracking()
-    end
-    if not autoGeneratorBar and autoGeneratorCachedBar then
-        if not autoGeneratorCachedBar.Parent then
-            autoGeneratorCachedBar = nil
-            autoGeneratorCachedCursor = nil
-            autoGeneratorCachedButtons = nil
-            autoGeneratorCacheAttempts = 0
-        elseif autoGeneratorChainVisible(autoGeneratorCachedBar) then
-            local cachedBar = autoGeneratorCachedBar
-            autoGeneratorBar = cachedBar
-            autoGeneratorBarIsRainbow = true
-            autoGeneratorBarScope = cachedBar:FindFirstAncestorOfClass("ScreenGui") or cachedBar.Parent
-            autoGeneratorGradient = cachedBar:FindFirstChildOfClass("UIGradient")
-            autoGeneratorButtons = nil
-            if autoGeneratorCachedButtons then
-                local validButtons = {}
-                for _, button in ipairs(autoGeneratorCachedButtons) do
-                    if button.Parent then
-                        validButtons[#validButtons + 1] = button
-                    end
-                end
-                if #validButtons > 0 then
-                    autoGeneratorButtons = validButtons
-                end
-            end
-            if not autoGeneratorButtons then
-                autoGeneratorButtons = autoGeneratorFindButtons(autoGeneratorBarScope)
-            end
-            if autoGeneratorCachedCursor and autoGeneratorCachedCursor.Parent then
-                local barPos = cachedBar.AbsolutePosition
-                local barSize = cachedBar.AbsoluteSize
-                local cursorPos = autoGeneratorCachedCursor.AbsolutePosition
-                local cursorSize = autoGeneratorCachedCursor.AbsoluteSize
-                local centerX = cursorPos.X + cursorSize.X * 0.5
-                local centerY = cursorPos.Y + cursorSize.Y * 0.5
-                if centerX >= barPos.X - 12 and centerX <= barPos.X + barSize.X + 12
-                    and centerY >= barPos.Y - 60 and centerY <= barPos.Y + barSize.Y + 60 then
-                    autoGeneratorCursor = autoGeneratorCachedCursor
-                end
-            end
-            autoGeneratorPrevSnapshot = nil
-            autoGeneratorSnapAttempts = 0
-            autoGeneratorVelocity = 0
-            autoGeneratorLastT = nil
-            autoGeneratorLastSampleTime = nil
-            autoGeneratorNextRescan = now + 0.5
-            autoGeneratorNextButtonRefresh = now + AUTO_GENERATOR_CONFIG.BUTTON_REFRESH_SECONDS
-            autoGeneratorScanDirty = false
-        end
     end
 
     local barWorking = autoGeneratorBar and autoGeneratorBar.Parent
@@ -1430,12 +1346,6 @@ local function updateAutoPerfectGenerator(now)
             autoGeneratorBarIsRainbow = false
             autoGeneratorBarScope = nil
             autoGeneratorGreenZones = nil
-            if not autoGeneratorCachedBar and autoGeneratorCacheAttempts < 3
-                and now >= autoGeneratorNextCacheScan then
-                autoGeneratorCacheAttempts = autoGeneratorCacheAttempts + 1
-                autoGeneratorNextCacheScan = now + 0.5
-                autoGeneratorCacheHiddenBar()
-            end
         else
             if newBar ~= autoGeneratorBar then
                 autoGeneratorBar = newBar
@@ -1447,12 +1357,6 @@ local function updateAutoPerfectGenerator(now)
                 autoGeneratorGreenZones = nil
             end
             autoGeneratorBarIsRainbow = isRainbow
-            if isRainbow then
-                autoGeneratorCachedBar = newBar
-                if foundButtons and #foundButtons > 0 then
-                    autoGeneratorCachedButtons = foundButtons
-                end
-            end
             autoGeneratorBarScope = newBar:FindFirstAncestorOfClass("ScreenGui") or newBar.Parent
             autoGeneratorGradient = newBar:FindFirstChildOfClass("UIGradient")
             if foundButtons and #foundButtons > 0 then
@@ -1464,7 +1368,7 @@ local function updateAutoPerfectGenerator(now)
                 and (not autoGeneratorButtons or #autoGeneratorButtons == 0) then
                 autoGeneratorButtons = {newBar}
             end
-            autoGeneratorNextRescan = now + (isRainbow and 0.5 or 0.1)
+            autoGeneratorNextRescan = now + (isRainbow and 0.5 or AUTO_GENERATOR_CONFIG.FALLBACK_RESCAN_SECONDS)
             autoGeneratorNextButtonRefresh = now + AUTO_GENERATOR_CONFIG.BUTTON_REFRESH_SECONDS
         end
     elseif autoGeneratorBar and now >= autoGeneratorNextButtonRefresh then
@@ -1477,7 +1381,7 @@ local function updateAutoPerfectGenerator(now)
 
     if autoGeneratorBar and not autoGeneratorGradient then
         autoGeneratorGradient = autoGeneratorBar:FindFirstChildOfClass("UIGradient")
-        if autoGeneratorGradient and autoGeneratorGradientIsRainbow(autoGeneratorGradient) then
+        if autoGeneratorGradient and autoGeneratorIsRainbow(autoGeneratorGradient.Color) then
             autoGeneratorBarIsRainbow = true
         end
     end
@@ -1485,20 +1389,19 @@ local function updateAutoPerfectGenerator(now)
         and (not autoGeneratorGreenZones or #autoGeneratorGreenZones == 0)
         and now >= autoGeneratorNextGreenRefresh then
         autoGeneratorRefreshGreenZones()
-        autoGeneratorNextGreenRefresh = now + 0.05
+        autoGeneratorNextGreenRefresh = now + 0.1
     end
 
     local position = nil
     local greenNow = false
+    local shownColor = nil
     if autoGeneratorBar and autoGeneratorBar.Parent then
         if not autoGeneratorCursor or not autoGeneratorCursor.Parent then
             local scope = autoGeneratorBar.Parent
-            if autoGeneratorSnapAttempts >= 2 and scope and scope.Parent
-                and not scope:IsA("LayerCollector")
+            if scope and scope.Parent and not scope:IsA("LayerCollector")
                 and (scope.Parent:IsA("GuiObject") or scope.Parent:IsA("LayerCollector")) then
                 scope = scope.Parent
             end
-            autoGeneratorSnapAttempts = autoGeneratorSnapAttempts + 1
             if scope then
                 local currentSnapshot = autoGeneratorSnapshot(scope, autoGeneratorBar)
                 local candidate = nil
@@ -1521,8 +1424,6 @@ local function updateAutoPerfectGenerator(now)
                 end
                 if candidate then
                     autoGeneratorCursor = candidate
-                    autoGeneratorCachedCursor = candidate
-                    autoGeneratorSnapAttempts = 0
                     autoGeneratorPrevSnapshot = nil
                     autoGeneratorGreenZones = nil
                     autoGeneratorNextGreenRefresh = 0
@@ -1555,6 +1456,20 @@ local function updateAutoPerfectGenerator(now)
                     1
                 )
                 greenNow = autoGeneratorGreenAt(position) and autoGeneratorGreenAt(predicted)
+                if autoGeneratorGradient then
+                    local okColor, sampledColor = pcall(
+                        autoGeneratorSampleSequence,
+                        autoGeneratorGradient.Color,
+                        position
+                    )
+                    if okColor and sampledColor then
+                        shownColor = autoGeneratorColorName(sampledColor)
+                            .. "  t=" .. string.format("%.2f", position)
+                    end
+                else
+                    shownColor = (greenNow and T("color_green") or T("not_yet"))
+                        .. "  t=" .. string.format("%.2f", position)
+                end
                 if greenNow and AUTO_GENERATOR_CONFIG.AUTO_HIT
                     and (now - autoGeneratorLastFire) > AUTO_GENERATOR_CONFIG.HIT_COOLDOWN then
                     if not autoGeneratorButtons or #autoGeneratorButtons == 0 then
@@ -1578,7 +1493,20 @@ local function updateAutoPerfectGenerator(now)
             autoGeneratorLastT = nil
             autoGeneratorVelocity = 0
         end
+    else
+        shownColor = nil
     end
+    if not autoGeneratorBar then
+        autoGeneratorStatus = T("bar_not_found")
+        autoGeneratorStatusColor = Color3.fromRGB(255, 150, 110)
+    elseif not autoGeneratorCursor or not autoGeneratorCursor.Parent then
+        autoGeneratorStatus = T("searching_marker")
+        autoGeneratorStatusColor = Color3.fromRGB(255, 210, 120)
+    else
+        autoGeneratorStatus = T("bar_detected", autoGeneratorHits)
+        autoGeneratorStatusColor = Color3.fromRGB(150, 230, 170)
+    end
+    autoGeneratorColorText = shownColor or "-"
 end
 
 local function setAutoGeneratorEnabled(enabled)
@@ -1588,6 +1516,10 @@ local function setAutoGeneratorEnabled(enabled)
     saveConfig()
     if enabled then
         resetAutoGeneratorTracking()
+    else
+        autoGeneratorStatus = T("auto_gen_off_status")
+        autoGeneratorStatusColor = Color3.fromRGB(220, 150, 150)
+        autoGeneratorColorText = "-"
     end
 end
 
@@ -1617,20 +1549,9 @@ if isSurvivalPlace then
         if desc:IsA("LayerCollector") then
             autoGeneratorWatchGui(desc)
             autoGeneratorMarkDirty()
-        elseif desc:IsA("UIGradient") then
-            autoGeneratorMarkDirty()
         elseif desc:IsA("GuiObject") then
-            local name = string.lower(desc.Name)
-            if string.find(name, "generator", 1, true)
-                or string.find(name, "genset", 1, true)
-                or string.find(name, "skill", 1, true)
-                or string.find(name, "qte", 1, true)
-                or string.find(name, "minigame", 1, true)
-                or string.find(name, "perfect", 1, true)
-                or string.find(name, "timing", 1, true)
-                or string.find(name, "bar", 1, true) then
-                autoGeneratorMarkDirty()
-            end
+            -- Bar/penanda baru muncul: langsung scan, tidak perlu menunggu timer.
+            autoGeneratorMarkDirty()
         end
     end)
 end
@@ -1737,13 +1658,11 @@ do
 
         if cursor and now - lastHitAt > NO_HIT_RESNAP then
             autoGeneratorCursor = nil
-            autoGeneratorCachedCursor = nil
             autoGeneratorPrevSnapshot = nil
             autoGeneratorLastT = nil
             autoGeneratorLastSampleTime = nil
             autoGeneratorVelocity = 0
-            autoGeneratorSnapAttempts = 0
-            autoGeneratorNextSnapTry = now
+            autoGeneratorNextSnapTry = now + 0.05
             lastHitAt = now
         end
     end
@@ -2113,7 +2032,7 @@ if isSurvivalPlace then
     })
     AutoSection:AddToggle({
         Title = T("auto_perfect_gen"),
-        Default = State.AutoGenerator,
+        Default = false,
         Callback = function(value)
             setAutoGeneratorEnabled(value)
         end
@@ -2346,6 +2265,12 @@ if isSurvivalPlace then
         local hrp = char:FindFirstChild("HumanoidRootPart")
         if not hrp then return end
         local myPosition = hrp.Position
+        local endDistance = (myPosition - OYEN_END_POS).Magnitude
+        if endDistance <= 6 and not oyenPlacedNotified then
+            oyenPlacedNotified = true
+        elseif endDistance > 20 and oyenPlacedNotified then
+            oyenPlacedNotified = false
+        end
         local closest, closestDistance = nil, math.huge
         for inst, data in pairs(espData) do
             if inst and inst.Parent and GROUPS[data.group].enabled then
