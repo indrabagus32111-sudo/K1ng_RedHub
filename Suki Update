@@ -95,6 +95,7 @@ local Tr = {
         auto_perfect_gen = "Auto Perfect Generator",
         auto_oyen = "Auto Oyen",
         auto_keran = "Auto Keran",
+        auto_sekring = "Auto Fuse",
         infinite_sprint = "Infinite Sprint",
         speed_mod = "Speed Modifier (1.2x)",
         double_jump = "Double Jump",
@@ -132,6 +133,7 @@ local Tr = {
         auto_perfect_gen = "Auto Perfect Generator",
         auto_oyen = "Auto Oyen",
         auto_keran = "Auto Keran",
+        auto_sekring = "Auto Sekring",
         infinite_sprint = "Infinite Sprint",
         speed_mod = "Speed Modifier (1.2x)",
         double_jump = "Double Jump",
@@ -169,6 +171,7 @@ local Tr = {
         auto_perfect_gen = "Auto Perfect Generator",
         auto_oyen = "Auto Oyen",
         auto_keran = "Auto Keran",
+        auto_sekring = "Auto Sekring",
         infinite_sprint = "Sprint Infinite",
         speed_mod = "Pengubah Kelajuan (1.2x)",
         double_jump = "Lompatan Berganda",
@@ -239,6 +242,7 @@ local State = {
     Fullbright = false,
     AutoGenerator = false,
     AutoKeran = false,
+    AutoSekring = false,
     AutoOyen = false,
 }
 
@@ -523,7 +527,7 @@ local AUTO_GENERATOR_CONFIG = {
     BUTTON_OVERRIDE     = "",
     MARKER_OVERRIDE     = "",
     -- Dipercepat: deteksi bar pelangi dicek tiap 0.02 detik (sebelumnya 0.04).
-    RESCAN_SECONDS      = 0.02,
+    RESCAN_SECONDS      = 0.05,
     -- Dipercepat: kalau yang terkunci baru bar cadangan, cek bar pelangi tiap 0.05 detik.
     FALLBACK_RESCAN_SECONDS = 0.05,
     BUTTON_REFRESH_SECONDS = 0.15,
@@ -563,6 +567,8 @@ local autoGeneratorGreenZones = nil
 local autoGeneratorNextGreenRefresh = 0
 local autoGeneratorScanDirty = true
 local autoGeneratorWatchedGuis = {}
+local autoGeneratorRainbowGradients = {}
+local autoGeneratorLearnedMarker = nil
 
 local function resolveTarget(name)
     if name:match("^Semak_%d+$") or name == "Semak" then return T("target_semak"), "semak" end
@@ -1309,10 +1315,75 @@ local function resetAutoGeneratorTracking()
     autoGeneratorColorText = "-"
 end
 
+-- Deteksi bar instan: semua UIGradient pelangi dicatat (event-based), lalu
+-- tiap frame cukup cek daftar kecil ini. Begitu bar tampil, langsung terkunci
+-- di frame itu juga tanpa scan seluruh PlayerGui.
+local function autoGeneratorRegisterGradient(gradient)
+    if not gradient or not gradient:IsA("UIGradient") then return end
+    local function evaluate()
+        local ok, isRainbow = pcall(autoGeneratorIsRainbow, gradient.Color)
+        if ok and isRainbow then
+            autoGeneratorRainbowGradients[gradient] = true
+        else
+            autoGeneratorRainbowGradients[gradient] = nil
+        end
+    end
+    evaluate()
+    pcall(function()
+        gradient:GetPropertyChangedSignal("Color"):Connect(evaluate)
+    end)
+end
+
+local function autoGeneratorFastFindBar()
+    local best, bestGradient, bestWidth = nil, nil, 0
+    for gradient in pairs(autoGeneratorRainbowGradients) do
+        local object = gradient.Parent
+        if not object then
+            autoGeneratorRainbowGradients[gradient] = nil
+        elseif object:IsA("GuiObject") and autoGeneratorChainVisible(object) then
+            local size = object.AbsoluteSize
+            if size.X >= 120 and size.X >= size.Y * 6
+                and autoGeneratorNearScreen(object) and size.X > bestWidth then
+                best, bestGradient, bestWidth = object, gradient, size.X
+            end
+        end
+    end
+    return best, bestGradient
+end
+
 local function updateAutoPerfectGenerator(now)
     if not autoGeneratorEnabled then return end
     if autoGeneratorBar and not autoGeneratorChainVisible(autoGeneratorBar) then
         resetAutoGeneratorTracking()
+    end
+
+    -- Jalur cepat: bar pelangi terdeteksi langsung begitu muncul.
+    if not autoGeneratorBar or not autoGeneratorBarIsRainbow then
+        local fastBar, fastGradient = autoGeneratorFastFindBar()
+        if fastBar then
+            if fastBar ~= autoGeneratorBar then
+                autoGeneratorBar = fastBar
+                autoGeneratorCursor = nil
+                autoGeneratorPrevSnapshot = nil
+                autoGeneratorLastT = nil
+                autoGeneratorLastSampleTime = nil
+                autoGeneratorVelocity = 0
+                autoGeneratorGreenZones = nil
+                autoGeneratorButtons = nil
+            end
+            autoGeneratorBarIsRainbow = true
+            autoGeneratorGradient = fastGradient
+            autoGeneratorBarScope = fastBar:FindFirstAncestorOfClass("ScreenGui") or fastBar.Parent
+            autoGeneratorScanDirty = false
+            autoGeneratorNextRescan = now + 0.5
+            if not autoGeneratorButtons or #autoGeneratorButtons == 0 then
+                autoGeneratorButtons = autoGeneratorFindButtons(autoGeneratorBarScope)
+                if #autoGeneratorButtons == 0 and fastBar:IsA("GuiButton") then
+                    autoGeneratorButtons = {fastBar}
+                end
+            end
+            autoGeneratorNextButtonRefresh = now + AUTO_GENERATOR_CONFIG.BUTTON_REFRESH_SECONDS
+        end
     end
 
     local barWorking = autoGeneratorBar and autoGeneratorBar.Parent
@@ -1358,7 +1429,9 @@ local function updateAutoPerfectGenerator(now)
             end
             autoGeneratorBarIsRainbow = isRainbow
             autoGeneratorBarScope = newBar:FindFirstAncestorOfClass("ScreenGui") or newBar.Parent
-            autoGeneratorGradient = newBar:FindFirstChildOfClass("UIGradient")
+            if not (isRainbow and autoGeneratorGradient and autoGeneratorGradient.Parent == newBar) then
+                autoGeneratorGradient = newBar:FindFirstChildOfClass("UIGradient")
+            end
             if foundButtons and #foundButtons > 0 then
                 autoGeneratorButtons = foundButtons
             elseif not autoGeneratorButtons or #autoGeneratorButtons == 0 then
@@ -1412,6 +1485,15 @@ local function updateAutoPerfectGenerator(now)
                         AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true
                     ))
                 end
+                if not candidate and autoGeneratorLearnedMarker then
+                    for object in pairs(currentSnapshot) do
+                        if object.Name == autoGeneratorLearnedMarker.Name
+                            and object.ClassName == autoGeneratorLearnedMarker.Class then
+                            candidate = object
+                            break
+                        end
+                    end
+                end
                 if not candidate then
                     candidate = autoGeneratorFindCursorByName(currentSnapshot)
                 end
@@ -1424,6 +1506,7 @@ local function updateAutoPerfectGenerator(now)
                 end
                 if candidate then
                     autoGeneratorCursor = candidate
+                    autoGeneratorLearnedMarker = {Name = candidate.Name, Class = candidate.ClassName}
                     autoGeneratorPrevSnapshot = nil
                     autoGeneratorGreenZones = nil
                     autoGeneratorNextGreenRefresh = 0
@@ -1539,6 +1622,11 @@ if isSurvivalPlace then
             autoGeneratorWatchGui(child)
         end
     end
+    for _, existing in ipairs(PlayerGui:GetDescendants()) do
+        if existing:IsA("UIGradient") then
+            autoGeneratorRegisterGradient(existing)
+        end
+    end
     PlayerGui.ChildAdded:Connect(function(child)
         if child:IsA("LayerCollector") then
             autoGeneratorWatchGui(child)
@@ -1549,9 +1637,8 @@ if isSurvivalPlace then
         if desc:IsA("LayerCollector") then
             autoGeneratorWatchGui(desc)
             autoGeneratorMarkDirty()
-        elseif desc:IsA("GuiObject") then
-            -- Bar/penanda baru muncul: langsung scan, tidak perlu menunggu timer.
-            autoGeneratorMarkDirty()
+        elseif desc:IsA("UIGradient") then
+            autoGeneratorRegisterGradient(desc)
         end
     end)
 end
@@ -1559,10 +1646,10 @@ end
 local runAutoGeneratorSafe
 do
     local MIN_HITS = 4
-    local STALE_SECONDS = 2.5
+    local STALE_SECONDS = 1.5
     local LOCK_STALL_SECONDS = 3
     local LOCK_NO_HIT_SECONDS = 4
-    local NO_HIT_RESNAP = 3
+    local NO_HIT_RESNAP = 1.0
     local MAX_ERROR_FRAMES = 30
     local lastProgressAt = os.clock()
     local lastHitAt = os.clock()
@@ -1956,6 +2043,426 @@ local function setAutoKeran(enabled)
     end
 end
 
+local FUSE_TERMS = {"fuse", "fius", "sekring"}
+local FUSE_BOX_TERMS = {
+    "kotakfius", "kotak fius", "kotak_fius", "kotakfuse", "kotak fuse",
+    "kotaksekring", "kotak sekring", "fusebox", "fuse box", "fuse_box"
+}
+local FUSE_CFG = {
+    FlySpeed = 70,
+    MinDur = 0.1,
+    MaxDur = 3.0,
+    Offset = Vector3.new(0, 3, 0),
+    ArriveHold = 0.1,
+    ScanInterval = 1.5,
+    CdRadius = 0.7,
+    CdMaxActivation = 25,
+    TakeTimeout = 3,
+    RefireDelay = 0.15,
+    SkipSeconds = 8,
+    BoxOffset = Vector3.new(0, 2, 0),
+    BoxClickRadius = 0.5,
+    BoxRefire = 3,
+    AfterDeliverPause = 1,
+}
+local sekringActive = false
+local sekringToken = 0
+
+local function fuseNameMatches(text, terms)
+    if type(text) ~= "string" or text == "" then
+        return false
+    end
+    local lower = string.lower(text)
+    for _, term in ipairs(terms) do
+        if string.find(lower, term, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function fuseIsBoxName(text)
+    return fuseNameMatches(text, FUSE_BOX_TERMS)
+end
+
+local function fuseIsFuseName(text)
+    if type(text) ~= "string" or text == "" then
+        return false
+    end
+    local lower = string.lower(text)
+    if string.find(lower, "kotak", 1, true) or string.find(lower, "box", 1, true) then
+        return false
+    end
+    return fuseNameMatches(text, FUSE_TERMS)
+end
+
+local function fuseIsInsideBoxOrCharacter(inst)
+    local character = LocalPlayer.Character
+    if character and inst:IsDescendantOf(character) then
+        return true
+    end
+    local node = inst
+    while node and node ~= Workspace and node ~= game do
+        if fuseIsBoxName(node.Name) then
+            return true
+        end
+        node = node.Parent
+    end
+    return false
+end
+
+local function fuseGetPart(inst)
+    local node = inst.Parent
+    while node and node ~= Workspace do
+        if node:IsA("BasePart") then
+            return node
+        end
+        node = node.Parent
+    end
+    local parent = inst.Parent
+    if parent and parent:IsA("Model") then
+        return parent:FindFirstChildWhichIsA("BasePart", true)
+    end
+    return nil
+end
+
+local function fusePromptMatches(prompt)
+    if not prompt:IsA("ProximityPrompt") or fuseIsInsideBoxOrCharacter(prompt) then
+        return false
+    end
+    if fuseIsFuseName(prompt.Name) then
+        return true
+    end
+    local parent = prompt.Parent
+    if parent and fuseIsFuseName(parent.Name) then
+        return true
+    end
+    if parent and parent.Parent and parent.Parent ~= Workspace
+        and fuseIsFuseName(parent.Parent.Name) then
+        return true
+    end
+    return fuseIsFuseName(prompt.ActionText) or fuseIsFuseName(prompt.ObjectText)
+end
+
+local function fuseClickDetectorMatches(cd)
+    if not cd:IsA("ClickDetector") or fuseIsInsideBoxOrCharacter(cd) then
+        return false
+    end
+    local parent = cd.Parent
+    if parent and fuseIsFuseName(parent.Name) then
+        return true
+    end
+    if parent and parent.Parent and parent.Parent ~= Workspace
+        and fuseIsFuseName(parent.Parent.Name) then
+        return true
+    end
+    return false
+end
+
+local function fuseAlive(myToken)
+    return sekringActive and sekringToken == myToken
+end
+
+local function fuseWait(seconds, myToken)
+    local deadline = os.clock() + seconds
+    while fuseAlive(myToken) and os.clock() < deadline do
+        RunService.Heartbeat:Wait()
+    end
+end
+
+local function fuseHolding()
+    local function check(container)
+        if not container then
+            return false
+        end
+        for _, child in ipairs(container:GetChildren()) do
+            if fuseIsFuseName(child.Name) then
+                return true
+            end
+        end
+        return false
+    end
+    return check(LocalPlayer.Character) or check(LocalPlayer:FindFirstChildOfClass("Backpack"))
+end
+
+local function fuseTriggerCD(cd, maxActivation)
+    if not cd or not cd:IsA("ClickDetector") then
+        return false
+    end
+    local fired = false
+    pcall(function()
+        cd.MaxActivationDistance = math.max(cd.MaxActivationDistance, maxActivation)
+        if type(fireclickdetector) == "function" then
+            fireclickdetector(cd)
+            fired = true
+        end
+    end)
+    return fired
+end
+
+local function fuseScanTargets(skipUntil)
+    local hrp = getRoot()
+    local origin = hrp and hrp.Position or Vector3.zero
+    local now = os.clock()
+    local targets = {}
+    local seen = {}
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        local isPrompt = obj:IsA("ProximityPrompt")
+        local isClick = obj:IsA("ClickDetector")
+        if (isPrompt and fusePromptMatches(obj)) or (isClick and fuseClickDetectorMatches(obj)) then
+            local part = fuseGetPart(obj)
+            if part and part.Parent and not seen[part]
+                and not (skipUntil[part] and skipUntil[part] > now) then
+                seen[part] = true
+                table.insert(targets, {
+                    obj = obj,
+                    part = part,
+                    dist = (part.Position - origin).Magnitude
+                })
+            end
+        end
+    end
+    table.sort(targets, function(a, b)
+        return a.dist < b.dist
+    end)
+    return targets
+end
+
+local function fuseTaken(t)
+    if fuseHolding() then
+        return true
+    end
+    if not t.part.Parent or not t.part:IsDescendantOf(Workspace) then
+        return true
+    end
+    if not t.obj.Parent then
+        return true
+    end
+    if t.obj:IsA("ProximityPrompt") and not t.obj.Enabled then
+        return true
+    end
+    return false
+end
+
+local function fuseFireAtTarget(t)
+    local anchorPos = t.part.Position
+    local scope = t.part.Parent
+    local clicked = {}
+    if scope and scope ~= Workspace and fuseIsFuseName(scope.Name) then
+        for _, desc in ipairs(scope:GetDescendants()) do
+            if desc:IsA("ClickDetector") then
+                clicked[desc] = true
+                fuseTriggerCD(desc, FUSE_CFG.CdMaxActivation)
+            elseif desc:IsA("ProximityPrompt") then
+                handlePrompt(desc)
+            end
+        end
+    end
+    if t.obj:IsA("ClickDetector") and not clicked[t.obj] then
+        clicked[t.obj] = true
+        fuseTriggerCD(t.obj, FUSE_CFG.CdMaxActivation)
+    end
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        if desc:IsA("ClickDetector") and not clicked[desc] then
+            local cdPos = getPartPosition(desc.Parent)
+            if cdPos and (cdPos - anchorPos).Magnitude <= FUSE_CFG.CdRadius then
+                clicked[desc] = true
+                fuseTriggerCD(desc, FUSE_CFG.CdMaxActivation)
+            end
+        end
+    end
+    if t.obj:IsA("ProximityPrompt") and t.obj.Parent then
+        handlePrompt(t.obj)
+    end
+end
+
+local function fuseTake(t, myToken)
+    local deadline = os.clock() + FUSE_CFG.TakeTimeout
+    while fuseAlive(myToken) and os.clock() < deadline do
+        if not t.part.Parent then
+            break
+        end
+        fuseFireAtTarget(t)
+        task.wait(FUSE_CFG.RefireDelay)
+        if fuseTaken(t) then
+            return true
+        end
+    end
+    return fuseTaken(t)
+end
+
+local function fuseFlyTo(t, myToken)
+    local hrp = getRoot()
+    if not hrp or not t or not t.part or not t.part.Parent then
+        return false
+    end
+    local goalPos = t.part.Position + FUSE_CFG.Offset
+    local dist = (hrp.Position - goalPos).Magnitude
+    local duration = math.clamp(dist / FUSE_CFG.FlySpeed, FUSE_CFG.MinDur, FUSE_CFG.MaxDur)
+    hrp.Anchored = true
+    local tw = TweenService:Create(
+        hrp,
+        TweenInfo.new(duration, Enum.EasingStyle.Linear),
+        {CFrame = CFrame.new(goalPos)}
+    )
+    tw:Play()
+    while tw.PlaybackState == Enum.PlaybackState.Playing do
+        if not fuseAlive(myToken) or not t.part.Parent then
+            tw:Cancel()
+            hrp.Anchored = false
+            return false
+        end
+        RunService.Heartbeat:Wait()
+    end
+    if not fuseAlive(myToken) then
+        hrp.Anchored = false
+        return false
+    end
+    hrp.CFrame = CFrame.new(goalPos)
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    hrp.Anchored = false
+    return true
+end
+
+local function fuseFindBox()
+    local hrp = getRoot()
+    local origin = hrp and hrp.Position or Vector3.zero
+    local best, bestDist = nil, math.huge
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if (obj:IsA("Model") or obj:IsA("BasePart")) and fuseIsBoxName(obj.Name) then
+            local parent = obj.Parent
+            local nestedInBox = parent and parent ~= Workspace and fuseIsBoxName(parent.Name)
+            if not nestedInBox then
+                local pos = getSurvPosition(obj) or getPartPosition(obj)
+                if pos then
+                    local d = (pos - origin).Magnitude
+                    if d < bestDist then
+                        best, bestDist = obj, d
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function fuseClickBox(box, boxPos, anchorPos)
+    local clicked = {}
+    for _, desc in ipairs(box:GetDescendants()) do
+        if desc:IsA("ClickDetector") then
+            clicked[desc] = true
+            fuseTriggerCD(desc, FUSE_CFG.CdMaxActivation)
+        elseif desc:IsA("ProximityPrompt") then
+            handlePrompt(desc)
+        end
+    end
+    if box:IsA("BasePart") then
+        for _, child in ipairs(box:GetChildren()) do
+            if child:IsA("ClickDetector") and not clicked[child] then
+                clicked[child] = true
+                fuseTriggerCD(child, FUSE_CFG.CdMaxActivation)
+            end
+        end
+    end
+    for _, desc in ipairs(Workspace:GetDescendants()) do
+        if desc:IsA("ClickDetector") and not clicked[desc] then
+            local cdPos = getPartPosition(desc.Parent)
+            if cdPos then
+                local near = (cdPos - boxPos).Magnitude <= FUSE_CFG.BoxClickRadius
+                    or (anchorPos and (cdPos - anchorPos).Magnitude <= FUSE_CFG.BoxClickRadius)
+                if near then
+                    clicked[desc] = true
+                    fuseTriggerCD(desc, FUSE_CFG.CdMaxActivation)
+                end
+            end
+        end
+    end
+end
+
+local function fuseDeliver(box, myToken)
+    local hrp = getRoot()
+    if not hrp or not box or not box.Parent then
+        return false
+    end
+    local boxPos = getSurvPosition(box) or getPartPosition(box)
+    if not boxPos then
+        return false
+    end
+    local anchorPos = getPartPosition(box)
+    hrp.Anchored = false
+    hrp.CFrame = CFrame.new(boxPos + FUSE_CFG.BoxOffset)
+    hrp.AssemblyLinearVelocity = Vector3.zero
+    for i = 1, FUSE_CFG.BoxRefire do
+        if not fuseAlive(myToken) then
+            break
+        end
+        fuseClickBox(box, boxPos, anchorPos)
+        if i < FUSE_CFG.BoxRefire then
+            task.wait(FUSE_CFG.RefireDelay)
+        end
+    end
+    return true
+end
+
+local function runSekring(myToken)
+    local skipUntil = {}
+    while fuseAlive(myToken) do
+        if not getRoot() then
+            fuseWait(0.3, myToken)
+        else
+            local carrying = fuseHolding()
+            if not carrying then
+                local targets = fuseScanTargets(skipUntil)
+                if #targets == 0 then
+                    fuseWait(FUSE_CFG.ScanInterval, myToken)
+                else
+                    local t = targets[1]
+                    local arrived = fuseFlyTo(t, myToken)
+                    if arrived and fuseAlive(myToken) then
+                        task.wait(FUSE_CFG.ArriveHold)
+                        carrying = fuseTake(t, myToken)
+                        if not carrying then
+                            skipUntil[t.part] = os.clock() + FUSE_CFG.SkipSeconds
+                        end
+                    else
+                        skipUntil[t.part] = os.clock() + 2
+                        fuseWait(0.1, myToken)
+                    end
+                end
+            end
+            if carrying and fuseAlive(myToken) then
+                local box = fuseFindBox()
+                if box then
+                    fuseDeliver(box, myToken)
+                    fuseWait(FUSE_CFG.AfterDeliverPause, myToken)
+                else
+                    fuseWait(FUSE_CFG.ScanInterval, myToken)
+                end
+            end
+        end
+        RunService.Heartbeat:Wait()
+    end
+    local hrp = getRoot()
+    if hrp and not isFlying then
+        hrp.Anchored = false
+    end
+end
+
+local function setAutoSekring(enabled)
+    sekringActive = enabled
+    sekringToken = sekringToken + 1
+    State.AutoSekring = enabled
+    saveConfig()
+    if enabled then
+        task.spawn(runSekring, sekringToken)
+    else
+        local hrp = getRoot()
+        if hrp and not isFlying then
+            hrp.Anchored = false
+        end
+    end
+end
+
 local Window = Library:Window({
     Title = "Suki Hub",
     Subtitle = "Chapter 2",
@@ -2004,7 +2511,7 @@ end
 
 local TeleportTab = Window:AddTab({
     Name = "Teleport",
-    Icon = "rbxassetid://10709782230"
+    Icon = "rbxassetid://10734886004"
 })
 
 local TeleportSection = TeleportTab:AddSection("Teleport", true)
@@ -2018,7 +2525,7 @@ TeleportSection:AddButton({
 
 local AutoTab = Window:AddTab({
     Name = "Auto",
-    Icon = "rbxassetid://10723346959"
+    Icon = "rbxassetid://10709782230"
 })
 
 local AutoSection = AutoTab:AddSection("Auto Features", true)
@@ -2042,6 +2549,13 @@ if isSurvivalPlace then
         Default = false,
         Callback = function(value)
             setAutoKeran(value)
+        end
+    })
+    AutoSection:AddToggle({
+        Title = T("auto_sekring"),
+        Default = false,
+        Callback = function(value)
+            setAutoSekring(value)
         end
     })
 end
