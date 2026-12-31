@@ -103,6 +103,7 @@ local Tr = {
         tp_final_pos = "TP to Final Position",
         auto_perfect_gen = "Auto Perfect Generator",
         auto_oyen = "Auto Oyen",
+        auto_keran = "Auto Faucet",
         infinite_sprint = "Infinite Sprint",
         speed_mod = "Speed Modifier (1.2x)",
         double_jump = "Double Jump",
@@ -112,7 +113,6 @@ local Tr = {
         suggestions = "Suggestions for Suki Hub",
         suggestions_unavailable = "Suggestions link is unavailable (404).",
         here_label = "HERE",
-        error_label = "ERROR",
         auto_gen_active = "Auto Perfect Generator active",
         auto_gen_inactive = "Auto Perfect Generator inactive",
         auto_oyen_active = "Auto Oyen active",
@@ -164,6 +164,7 @@ local Tr = {
         tp_final_pos = "TP ke Posisi Akhir",
         auto_perfect_gen = "Auto Perfect Generator",
         auto_oyen = "Auto Oyen",
+        auto_keran = "Auto Keran",
         infinite_sprint = "Infinite Sprint",
         speed_mod = "Speed Modifier (1.2x)",
         double_jump = "Double Jump",
@@ -173,7 +174,6 @@ local Tr = {
         suggestions = "Suggestions for Suki Hub",
         suggestions_unavailable = "Link saran tidak tersedia (404).",
         here_label = "HERE",
-        error_label = "ERROR",
         auto_gen_active = "Auto Perfect Generator aktif",
         auto_gen_inactive = "Auto Perfect Generator nonaktif",
         auto_oyen_active = "Auto Oyen aktif",
@@ -225,6 +225,7 @@ local Tr = {
         tp_final_pos = "TP ke Kedudukan Akhir",
         auto_perfect_gen = "Auto Perfect Generator",
         auto_oyen = "Auto Oyen",
+        auto_keran = "Auto Paip",
         infinite_sprint = "Sprint Infinite",
         speed_mod = "Pengubah Kelajuan (1.2x)",
         double_jump = "Lompatan Berganda",
@@ -234,7 +235,6 @@ local Tr = {
         suggestions = "Cadangan untuk Suki Hub",
         suggestions_unavailable = "Pautan cadangan tidak tersedia (404).",
         here_label = "DI SINI",
-        error_label = "RALAT",
         auto_gen_active = "Auto Perfect Generator aktif",
         auto_gen_inactive = "Auto Perfect Generator tidak aktif",
         auto_oyen_active = "Auto Oyen aktif",
@@ -319,6 +319,7 @@ local State = {
     Fullbright = false,
     AutoGenerator = true,
     AutoOyen = false,
+    AutoKeran = false,
 }
 
 local function loadConfig()
@@ -630,6 +631,7 @@ local OYEN_END_POS   = Vector3.new(-151.7, 18.9, 192.5)
 
 local espData = {}
 local isFlying = false
+local tapInFlight = false
 local savedCharRef = nil
 local autoToken = 0
 local autoActive = false
@@ -1188,7 +1190,7 @@ local function fireGeneratorPrompt(gen)
 end
 
 local function flyToCFrame(targetCFrame, onDone)
-    if isFlying then
+    if isFlying or tapInFlight then
         return false
     end
     local hrp = getRoot()
@@ -1226,7 +1228,7 @@ local function flyToOyen()
         sendRobloxNotif("Suki Hub", T("survival_only"), 3)
         return
     end
-    if isFlying then
+    if isFlying or tapInFlight then
         sendRobloxNotif("Suki Hub", T("flying_msg"), 2)
         return
     end
@@ -1294,18 +1296,6 @@ local function createESP(inst, displayName, groupKey)
     here.Text = T("here_label")
     here.Visible = false
     here.Parent = bb
-    local errLbl = Instance.new("TextLabel")
-    errLbl.Size = UDim2.new(1, 0, 0, 14)
-    errLbl.Position = UDim2.new(0, 0, 0, 0)
-    errLbl.BackgroundTransparency = 1
-    errLbl.TextColor3 = Color3.fromRGB(255, 40, 40)
-    errLbl.TextStrokeTransparency = 0
-    errLbl.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
-    errLbl.Font = Enum.Font.GothamBlack
-    errLbl.TextScaled = true
-    errLbl.Text = T("error_label")
-    errLbl.Visible = false
-    errLbl.Parent = bb
     local name = Instance.new("TextLabel")
     name.Size = UDim2.new(1, 0, 0, 14)
     name.Position = UDim2.new(0, 0, 0.5, 0)
@@ -1321,7 +1311,6 @@ local function createESP(inst, displayName, groupKey)
         highlight = hl,
         billboard = bb,
         hereLabel = here,
-        errorLabel = errLbl,
         nameLabel = name,
         anchor = anchor,
         displayName = displayName,
@@ -1638,7 +1627,7 @@ local function resetAutoGeneratorTracking()
     autoGeneratorColorText = "-"
 end
 
-local function updateAutoPerfectGenerator
+local function updateAutoPerfectGenerator(now)
     if not autoGeneratorEnabled then
         return
     end
@@ -1817,7 +1806,8 @@ local function updateAutoPerfectGenerator
 end
 
 local autoGeneratorLastErrorAt = -math.huge
-local function safeUpdateAutoPerfectGenerator
+local function safeUpdateAutoPerfectGenerator(now)
+    now = tonumber(now) or os.clock()
     local ok, err = pcall(updateAutoPerfectGenerator, now)
     if not ok then
         autoGeneratorCursor = nil
@@ -1852,6 +1842,321 @@ local function setAutoGeneratorEnabled(enabled, showNotification)
         if showNotification then
             sendRobloxNotif("Suki Hub", T("auto_gen_inactive"), 3)
         end
+    end
+end
+
+local TAP_SEARCH_TERMS = {"tap", "keran", "paip", "faucet"}
+local TAP_MATCH_EXACT = false
+local TAP_MATCH_PARENT_NAME = true
+local TAP_MATCH_PROMPT_TEXT = true
+local TAP_FLY_SPEED = 70
+local TAP_MIN_DURATION = 0.1
+local TAP_MAX_DURATION = 3.0
+local TAP_OFFSET = Vector3.new(0, 3, 0)
+local TAP_ARRIVE_HOLD = 0.15
+local TAP_DELAY = 0.8
+local TAP_SCAN_INTERVAL = 3
+local TAP_CLICK_RADIUS = 0.7
+local TAP_REFIRE_COUNT = 3
+local TAP_REFIRE_DELAY = 0.15
+
+local tapActive = false
+local tapToken = 0
+local tapCurrentTween = nil
+local tapAnchoredRoot = nil
+
+local function tapCancelFlight()
+    if tapCurrentTween then
+        pcall(function()
+            tapCurrentTween:Cancel()
+        end)
+        tapCurrentTween = nil
+    end
+    if tapAnchoredRoot and tapAnchoredRoot.Parent then
+        pcall(function()
+            tapAnchoredRoot.Anchored = false
+            tapAnchoredRoot.AssemblyLinearVelocity = Vector3.zero
+        end)
+    end
+    tapAnchoredRoot = nil
+    tapInFlight = false
+end
+
+local function tapNameMatches(value)
+    if type(value) ~= "string" or value == "" then
+        return false
+    end
+    local lower = string.lower(value)
+    for _, term in ipairs(TAP_SEARCH_TERMS) do
+        if TAP_MATCH_EXACT then
+            if lower == term then
+                return true
+            end
+        elseif string.find(lower, term, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function tapPromptMatches(prompt)
+    if not prompt or not prompt:IsA("ProximityPrompt") then
+        return false
+    end
+    if tapNameMatches(prompt.Name) then
+        return true
+    end
+    if TAP_MATCH_PARENT_NAME and prompt.Parent and tapNameMatches(prompt.Parent.Name) then
+        return true
+    end
+    if TAP_MATCH_PROMPT_TEXT then
+        return tapNameMatches(prompt.ActionText) or tapNameMatches(prompt.ObjectText)
+    end
+    return false
+end
+
+local function tapGetPromptPart(prompt)
+    if not prompt then
+        return nil
+    end
+    local node = prompt.Parent
+    while node and node ~= Workspace do
+        if node:IsA("BasePart") then
+            return node
+        end
+        if node:IsA("Model") then
+            local part = node.PrimaryPart or node:FindFirstChildWhichIsA("BasePart", true)
+            if part then
+                return part
+            end
+        end
+        node = node.Parent
+    end
+    return nil
+end
+
+local function tapGetScope(part)
+    if not part or not part.Parent then
+        return nil
+    end
+    if part.Parent == Workspace then
+        return part
+    end
+    return part.Parent
+end
+
+local function tapTriggerClickDetector(detector)
+    if not detector or not detector:IsA("ClickDetector") then
+        return false
+    end
+    if type(fireclickdetector) ~= "function" then
+        return false
+    end
+    return pcall(fireclickdetector, detector)
+end
+
+local function tapHandlePrompt(prompt)
+    if not prompt or not prompt.Parent or not prompt:IsA("ProximityPrompt") then
+        return false
+    end
+    pcall(function()
+        prompt.HoldDuration = 0
+        prompt.RequiresLineOfSight = false
+    end)
+    if type(fireproximityprompt) ~= "function" then
+        return false
+    end
+    return pcall(fireproximityprompt, prompt)
+end
+
+local function tapClickNear(anchorPosition, scope)
+    if not anchorPosition or not scope or not scope.Parent then
+        return 0
+    end
+    local ok, descendants = pcall(function()
+        return scope:GetDescendants()
+    end)
+    if not ok or not descendants then
+        return 0
+    end
+    local count = 0
+    for _, descendant in ipairs(descendants) do
+        if descendant:IsA("ClickDetector") then
+            local clickPosition = getPartPosition(descendant.Parent)
+            if clickPosition and (clickPosition - anchorPosition).Magnitude <= TAP_CLICK_RADIUS then
+                if tapTriggerClickDetector(descendant) then
+                    count += 1
+                end
+            end
+        end
+    end
+    return count
+end
+
+local function tapScanTargets()
+    local root = getRoot()
+    if not root then
+        return {}
+    end
+    local targets = {}
+    for _, object in ipairs(Workspace:GetDescendants()) do
+        if object:IsA("ProximityPrompt") and tapPromptMatches(object) then
+            local part = tapGetPromptPart(object)
+            if part and part.Parent then
+                targets[#targets + 1] = {
+                    prompt = object,
+                    part = part,
+                    distance = (part.Position - root.Position).Magnitude
+                }
+            end
+        end
+    end
+    table.sort(targets, function(a, b)
+        return a.distance < b.distance
+    end)
+    return targets
+end
+
+local function tapFireTarget(target, myToken)
+    if not target or not target.part or not target.part.Parent then
+        return
+    end
+    local anchorPosition = target.part.Position
+    local scope = tapGetScope(target.part)
+    for index = 1, TAP_REFIRE_COUNT do
+        if not tapActive or tapToken ~= myToken then
+            break
+        end
+        tapClickNear(anchorPosition, scope)
+        if target.prompt and target.prompt.Parent then
+            tapHandlePrompt(target.prompt)
+        end
+        if index < TAP_REFIRE_COUNT then
+            task.wait(TAP_REFIRE_DELAY)
+        end
+    end
+end
+
+local function tapFlyToTarget(target, myToken)
+    if isFlying or tapInFlight or autoActive then
+        return false
+    end
+    local root = getRoot()
+    if not root or not target or not target.part or not target.part.Parent then
+        return false
+    end
+    local goalPosition = target.part.Position + TAP_OFFSET
+    local distance = (root.Position - goalPosition).Magnitude
+    local duration = math.clamp(distance / TAP_FLY_SPEED, TAP_MIN_DURATION, TAP_MAX_DURATION)
+    local ok, tween = pcall(function()
+        return TweenService:Create(
+            root,
+            TweenInfo.new(duration, Enum.EasingStyle.Linear),
+            {CFrame = CFrame.new(goalPosition)}
+        )
+    end)
+    if not ok or not tween then
+        return false
+    end
+
+    tapInFlight = true
+    tapAnchoredRoot = root
+    tapCurrentTween = tween
+    root.Anchored = true
+    tween:Play()
+
+    while tween.PlaybackState == Enum.PlaybackState.Playing do
+        if not tapActive or tapToken ~= myToken or not root.Parent or not target.part.Parent then
+            pcall(function()
+                tween:Cancel()
+            end)
+            if root.Parent then
+                root.Anchored = false
+                root.AssemblyLinearVelocity = Vector3.zero
+            end
+            if tapCurrentTween == tween then
+                tapCurrentTween = nil
+                tapAnchoredRoot = nil
+                tapInFlight = false
+            end
+            return false
+        end
+        RunService.Heartbeat:Wait()
+    end
+
+    if not tapActive or tapToken ~= myToken or not root.Parent then
+        if root.Parent then
+            root.Anchored = false
+            root.AssemblyLinearVelocity = Vector3.zero
+        end
+        if tapCurrentTween == tween then
+            tapCurrentTween = nil
+            tapAnchoredRoot = nil
+            tapInFlight = false
+        end
+        return false
+    end
+
+    root.CFrame = CFrame.new(goalPosition)
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.Anchored = false
+    if tapCurrentTween == tween then
+        tapCurrentTween = nil
+        tapAnchoredRoot = nil
+        tapInFlight = false
+    end
+    return true
+end
+
+local function runAutoKeran(myToken)
+    while tapActive and tapToken == myToken do
+        if isFlying or autoActive then
+            task.wait(0.25)
+        else
+            local targets = tapScanTargets()
+        if #targets == 0 then
+            local deadline = os.clock() + TAP_SCAN_INTERVAL
+            while tapActive and tapToken == myToken and os.clock() < deadline do
+                RunService.Heartbeat:Wait()
+            end
+        else
+            for _, target in ipairs(targets) do
+                if not tapActive or tapToken ~= myToken then
+                    break
+                end
+                if target.part and target.part.Parent and not isFlying then
+                    local arrived = tapFlyToTarget(target, myToken)
+                    if arrived and tapActive and tapToken == myToken then
+                        task.wait(TAP_ARRIVE_HOLD)
+                        tapFireTarget(target, myToken)
+                        task.wait(TAP_DELAY)
+                    end
+                end
+            end
+        end
+            if not tapActive or tapToken ~= myToken then
+                break
+            end
+            task.wait(0.5)
+        end
+    end
+end
+
+local function setAutoKeranEnabled(enabled, showNotification)
+    enabled = enabled == true
+    State.AutoKeran = enabled
+    tapActive = enabled
+    tapToken += 1
+    saveConfig()
+
+    if enabled then
+        task.spawn(runAutoKeran, tapToken)
+    else
+        tapCancelFlight()
+    end
+
+    if showNotification then
+        sendRobloxNotif("Suki Hub", enabled and (T("auto_keran") .. " ON") or (T("auto_keran") .. " OFF"), 3)
     end
 end
 
@@ -1896,7 +2201,13 @@ if isSurvivalPlace then
     end)
     LocalPlayer.CharacterAdded:Connect(function()
         isFlying = false
+        tapInFlight = false
         cancelAuto()
+        if tapActive then
+            tapToken += 1
+            tapCancelFlight()
+            task.spawn(runAutoKeran, tapToken)
+        end
     end)
 end
 
@@ -2005,6 +2316,12 @@ local AutoTab = Window:AddTab({
 local AutoSection = AutoTab:AddSection("Auto Features", true)
 
 if isSurvivalPlace then
+    AutoSection:AddButton({
+        Title = T("auto_oyen"),
+        Callback = function()
+            flyToOyen()
+        end
+    })
     AutoSection:AddToggle({
         Title = T("auto_perfect_gen"),
         Default = State.AutoGenerator,
@@ -2012,12 +2329,16 @@ if isSurvivalPlace then
             setAutoGeneratorEnabled(value, true)
         end
     })
-    AutoSection:AddButton({
-        Title = T("auto_oyen"),
-        Callback = function()
-            flyToOyen()
+    AutoSection:AddToggle({
+        Title = T("auto_keran"),
+        Default = State.AutoKeran,
+        Callback = function(value)
+            setAutoKeranEnabled(value, true)
         end
     })
+    if State.AutoKeran then
+        setAutoKeranEnabled(true, false)
+    end
 end
 
 local PlayerTab = Window:AddTab({
@@ -2278,12 +2599,6 @@ local function updateSurvivalEsp()
                             data.highlight.Enabled = true
                             data.highlight.FillColor = group.baseColor
                         end
-                        if data.group == "generator" then
-                            local promptDetected = hasProximityPrompt(inst)
-                            if data.errorLabel then
-                                data.errorLabel.Visible = promptDetected
-                            end
-                        end
                         if data.nameLabel then
                             data.nameLabel.TextColor3 = group.baseColor
                         end
@@ -2311,7 +2626,7 @@ if isSurvivalPlace then
     RunService.RenderStepped:Connect(function()
         local ok, err = pcall(function()
             local now = os.clock()
-            safeUpdateAutoPerfectGenerator
+            safeUpdateAutoPerfectGenerator(now)
             updateSurvivalEsp()
         end)
         if not ok then
@@ -2326,6 +2641,11 @@ LocalPlayer.CharacterRemoving:Connect(function()
     clearEsp()
     if isSurvivalPlace then
         isFlying = false
+        tapInFlight = false
         cancelAuto()
+        if tapActive then
+            tapToken += 1
+            tapCancelFlight()
+        end
     end
 end)
