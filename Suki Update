@@ -1315,12 +1315,40 @@ local function autoGeneratorCursorPosition(barObject, cursorObject)
     return math.clamp((centerX - barPosition.X) / math.max(barSize.X, 1), 0, 1)
 end
 
-local function autoGeneratorGreenAt(position)
-    if autoGeneratorGradient then
-        return autoGeneratorIsGreen(autoGeneratorSampleSequence(autoGeneratorGradient.Color, position))
+local function autoGeneratorGreenZoneAt(position)
+    local bar = autoGeneratorBar
+    if not bar or not bar.Parent then
+        return false
     end
-    return position >= AUTO_GENERATOR_CONFIG.FALLBACK_GREEN[1]
-        and position <= AUTO_GENERATOR_CONFIG.FALLBACK_GREEN[2]
+    local x = bar.AbsolutePosition.X + position * bar.AbsoluteSize.X
+    local centerY = bar.AbsolutePosition.Y + bar.AbsoluteSize.Y * 0.5
+    local scope = bar.Parent:IsA("GuiObject") and bar.Parent or bar
+    for _, object in ipairs(scope:GetDescendants()) do
+        if object:IsA("GuiObject") and object ~= autoGeneratorCursor and object.Visible
+            and object.BackgroundTransparency < 0.9
+            and autoGeneratorIsGreen(object.BackgroundColor3) then
+            local corner = object.AbsolutePosition
+            local size = object.AbsoluteSize
+            if size.X < bar.AbsoluteSize.X * 0.9
+                and x >= corner.X and x <= corner.X + size.X
+                and centerY >= corner.Y and centerY <= corner.Y + size.Y then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function autoGeneratorGreenAt(position)
+    local gradient = autoGeneratorGradient
+    if gradient and gradient.Parent then
+        local t = position - gradient.Offset.X
+        if gradient.Rotation % 360 == 180 then
+            t = 1 - t
+        end
+        return autoGeneratorIsGreen(autoGeneratorSampleSequence(gradient.Color, t))
+    end
+    return autoGeneratorGreenZoneAt(position)
 end
 
 local function resetAutoGeneratorTracking()
@@ -1439,7 +1467,7 @@ local function updateAutoPerfectGenerator(now)
                     0,
                     1
                 )
-                greenNow = autoGeneratorGreenAt(position) or autoGeneratorGreenAt(predicted)
+                greenNow = autoGeneratorGreenAt(position) and autoGeneratorGreenAt(predicted)
                 if autoGeneratorGradient then
                     local okColor, sampledColor = pcall(
                         autoGeneratorSampleSequence,
