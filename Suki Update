@@ -593,7 +593,6 @@ local CONFIG = {
     OyenOffset   = Vector3.new(0, 3, 0),
 }
 
--- MODIFIKASI: Ditambahkan "SEPAK" dan "KUIS" untuk mendukung bahasa Melayu
 local AUTO_GENERATOR_CONFIG = {
     AUTO_HIT            = State.AutoGenerator,
     LEAD_TIME           = 0.03,
@@ -1673,7 +1672,6 @@ if isSurvivalPlace then
             setAutoGeneratorEnabled(value, true)
         end
     })
-    -- MODIFIKASI: Mengubah Auto Oyen menjadi Tombol Eksekusi (Bukan Toggle)
     AutoSection:AddButton({
         Title = T("auto_oyen"),
         Callback = function()
@@ -1894,8 +1892,16 @@ if isSurvivalPlace then
         end
     end)
     RunService.RenderStepped:Connect(function()
+        if State.AutoGenerator and not autoGeneratorEnabled then
+            autoGeneratorEnabled = true
+            AUTO_GENERATOR_CONFIG.AUTO_HIT = true
+        end
+        
         local now = os.clock()
-        updateAutoPerfectGenerator(now)
+        pcall(function()
+            updateAutoPerfectGenerator(now)
+        end)
+        
         local char = LocalPlayer.Character
         if not char then return end
         local hrp = char:FindFirstChild("HumanoidRootPart")
