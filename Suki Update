@@ -1180,6 +1180,39 @@ local function autoGeneratorColorName(color)
     return T("color_red")
 end
 
+local function autoGeneratorIsShown(object)
+    if not object or not object.Parent then
+        return false
+    end
+    local node = object
+    while node and node ~= game do
+        if node:IsA("GuiObject") and not node.Visible then
+            return false
+        end
+        if node:IsA("LayerCollector") and not node.Enabled then
+            return false
+        end
+        if node:IsA("CanvasGroup") and node.GroupTransparency >= 0.99 then
+            return false
+        end
+        node = node.Parent
+    end
+    local corner = object.AbsolutePosition
+    local size = object.AbsoluteSize
+    if size.X < 1 or size.Y < 1 then
+        return false
+    end
+    local camera = Workspace.CurrentCamera
+    if camera then
+        local view = camera.ViewportSize
+        if corner.X >= view.X or corner.Y >= view.Y
+            or corner.X + size.X <= 0 or corner.Y + size.Y <= -60 then
+            return false
+        end
+    end
+    return true
+end
+
 local function autoGeneratorScanGui()
     local rainbow, rainbowWidth = nil, 0
     local widest, widestWidth = nil, 0
@@ -1192,7 +1225,7 @@ local function autoGeneratorScanGui()
         end)
         if ok and descendants then
             for _, object in ipairs(descendants) do
-                if object:IsA("GuiObject") and object.Visible then
+                if object:IsA("GuiObject") and autoGeneratorIsShown(object) then
                     local size = object.AbsoluteSize
                     if size.X >= 120 and size.X >= size.Y * 6 then
                         local gradient = object:FindFirstChildOfClass("UIGradient")
@@ -1231,7 +1264,7 @@ local function autoGeneratorFindButtons()
         end)
         if ok and descendants then
             for _, object in ipairs(descendants) do
-                if object:IsA("GuiButton") and object.Visible and not seen[object] then
+                if object:IsA("GuiButton") and not seen[object] and autoGeneratorIsShown(object) then
                     local label = string.upper(tostring(object.Name))
                     if object:IsA("TextButton") then
                         label = label .. " " .. string.upper(tostring(object.Text))
@@ -1370,7 +1403,14 @@ end
 
 local function updateAutoPerfectGenerator(now)
     if not autoGeneratorEnabled then return end
-    if not autoGeneratorBar or not autoGeneratorBar.Parent then
+    if autoGeneratorBar and not autoGeneratorIsShown(autoGeneratorBar) then
+        local lastPrompt = autoGeneratorLastPromptFire
+        resetAutoGeneratorTracking()
+        autoGeneratorLastPromptFire = lastPrompt
+    end
+    local minigameOpen = autoGeneratorBar and autoGeneratorButtons
+        and autoGeneratorIsShown(autoGeneratorButtons[1])
+    if not minigameOpen then
         if now - autoGeneratorLastPromptFire > AUTO_GENERATOR_CONFIG.PROMPT_FIRE_COOLDOWN then
             local gen = findNearestGenerator()
             if gen then
@@ -1379,9 +1419,12 @@ local function updateAutoPerfectGenerator(now)
             end
         end
     end
-    if now >= autoGeneratorNextRescan or not autoGeneratorBar or not autoGeneratorBar.Parent then
+    if now >= autoGeneratorNextRescan or (autoGeneratorBar and not autoGeneratorBar.Parent) then
         autoGeneratorNextRescan = now + AUTO_GENERATOR_CONFIG.RESCAN_SECONDS
         local newBar = autoGeneratorScanGui()
+        if not newBar then
+            autoGeneratorNextRescan = now + 0.15
+        end
         if newBar ~= autoGeneratorBar then
             autoGeneratorBar = newBar
             autoGeneratorCursor = nil
@@ -1403,7 +1446,7 @@ local function updateAutoPerfectGenerator(now)
     elseif now >= autoGeneratorNextButtonRefresh then
         autoGeneratorNextButtonRefresh = now + AUTO_GENERATOR_CONFIG.BUTTON_REFRESH_SECONDS
         if not autoGeneratorButtons or #autoGeneratorButtons == 0
-            or (autoGeneratorButtons[1] and not autoGeneratorButtons[1].Parent) then
+            or not autoGeneratorIsShown(autoGeneratorButtons[1]) then
             autoGeneratorButtons = autoGeneratorFindButtons()
         end
     end
@@ -1691,6 +1734,12 @@ if isSurvivalPlace then
     LocalPlayer.CharacterAdded:Connect(function()
         isFlying = false
         cancelAuto()
+        task.wait(2)
+        for _, d in ipairs(Workspace:GetDescendants()) do
+            if not espData[d] then
+                pcall(tryAdd, d)
+            end
+        end
     end)
 end
 
