@@ -1,23 +1,7 @@
-local LIBRARY_URL = "https://raw.githubusercontent.com/indrabagus32111-sudo/Project/refs/heads/main/Project"
-local okLib, libSource = pcall(game.HttpGet, game, LIBRARY_URL)
-if not okLib or type(libSource) ~= "string" or libSource:find("404: Not Found", 1, true) then
-    error("Library gagal diunduh.")
-end
-local libFn, libErr = loadstring(libSource)
-if not libFn then
-    error("Library gagal dikompilasi: " .. tostring(libErr))
-end
-local Library = libFn()
-
-if not game:IsLoaded() then
-    game.Loaded:Wait()
-end
-
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local CoreGui = game:GetService("CoreGui")
-local StarterGui = game:GetService("StarterGui")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -25,47 +9,324 @@ local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
 local LocalizationService = game:GetService("LocalizationService")
+local GuiService = game:GetService("GuiService")
+
+local LIBRARY_URL = "https://raw.githubusercontent.com/indrabagus32111-sudo/Project/refs/heads/main/Project"
+local SURVIVAL_PLACE_ID = 72455092326817
+local OPAH_PLACE_IDS = {
+    [91246277860636] = true,
+    [101051454784523] = true,
+    [120152307944770] = true,
+}
+
+local isSurvivalPlace = (game.PlaceId == SURVIVAL_PLACE_ID)
+local isOpahPlace = (OPAH_PLACE_IDS[game.PlaceId] == true)
+
+local env = (function()
+    if type(getgenv) == "function" then
+        local ok, result = pcall(getgenv)
+        if ok and type(result) == "table" then
+            return result
+        end
+    end
+    return _G
+end)()
+
+if type(env.SukiHubCleanup) == "function" then
+    pcall(env.SukiHubCleanup)
+    env.SukiHubCleanup = nil
+end
+
+env.SukiHubGeneration = (tonumber(env.SukiHubGeneration) or 0) + 1
+local GENERATION = env.SukiHubGeneration
+local Destroyed = false
+
+local function alive()
+    return not Destroyed and env.SukiHubGeneration == GENERATION
+end
+
+local Maid = {connections = {}, cleaners = {}, tweens = {}, instances = {}}
+
+function Maid.connect(signal, callback)
+    local connection = signal:Connect(callback)
+    Maid.connections[#Maid.connections + 1] = connection
+    return connection
+end
+
+function Maid.onClean(callback)
+    Maid.cleaners[#Maid.cleaners + 1] = callback
+end
+
+function Maid.track(instance)
+    Maid.instances[#Maid.instances + 1] = instance
+    return instance
+end
+
+function Maid.tween(tween)
+    Maid.tweens[tween] = true
+    return tween
+end
+
+function Maid.untween(tween)
+    Maid.tweens[tween] = nil
+end
+
+local function destroyAll()
+    if Destroyed then
+        return
+    end
+    Destroyed = true
+    for index = #Maid.cleaners, 1, -1 do
+        pcall(Maid.cleaners[index])
+    end
+    for _, connection in ipairs(Maid.connections) do
+        pcall(function()
+            connection:Disconnect()
+        end)
+    end
+    for tween in pairs(Maid.tweens) do
+        pcall(function()
+            tween:Cancel()
+        end)
+    end
+    for _, instance in ipairs(Maid.instances) do
+        pcall(function()
+            instance:Destroy()
+        end)
+    end
+    if env.SukiHubCleanup == destroyAll then
+        env.SukiHubCleanup = nil
+    end
+end
+
+env.SukiHubCleanup = destroyAll
+
+local Exec = {
+    gethui = gethui,
+    loadstring = loadstring,
+    isfile = isfile,
+    readfile = readfile,
+    writefile = writefile,
+    isfolder = isfolder,
+    makefolder = makefolder,
+    firesignal = firesignal,
+    getconnections = getconnections,
+    fireproximityprompt = fireproximityprompt,
+    fireclickdetector = fireclickdetector,
+    mouse1click = mouse1click,
+    mousemoveabs = mousemoveabs,
+    request = request or http_request or (syn and syn.request) or (http and http.request),
+}
+
+for key, value in pairs(Exec) do
+    if type(value) ~= "function" then
+        Exec[key] = nil
+    end
+end
+
+local function getHui()
+    local fn = Exec.gethui
+    if fn then
+        local ok, result = pcall(fn)
+        if ok and typeof(result) == "Instance" then
+            return result
+        end
+    end
+    return nil
+end
+
+if not isSurvivalPlace and not isOpahPlace then
+    warn("PlaceId not supported: " .. tostring(game.PlaceId))
+    destroyAll()
+    return
+end
+
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+if not alive() then
+    return
+end
 
 local LocalPlayer = Players.LocalPlayer
-local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+while not LocalPlayer do
+    task.wait(0.1)
+    if not alive() then
+        return
+    end
+    LocalPlayer = Players.LocalPlayer
+end
+
+local PlayerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 30)
+if not PlayerGui then
+    destroyAll()
+    return
+end
+
+do
+    local deadline = os.clock() + 30
+    while not Workspace.CurrentCamera and os.clock() < deadline do
+        task.wait(0.1)
+        if not alive() then
+            return
+        end
+    end
+    if not Workspace.CurrentCamera then
+        destroyAll()
+        return
+    end
+end
+
+local function guiRoots()
+    local roots = {}
+    local hui = getHui()
+    if hui then
+        roots[#roots + 1] = hui
+    end
+    local okCore = pcall(function()
+        return CoreGui:GetChildren()
+    end)
+    if okCore then
+        roots[#roots + 1] = CoreGui
+    end
+    roots[#roots + 1] = PlayerGui
+    return roots
+end
+
+local function snapshotScreenGuis()
+    local set = {}
+    for _, root in ipairs(guiRoots()) do
+        local ok, children = pcall(function()
+            return root:GetChildren()
+        end)
+        if ok then
+            for _, child in ipairs(children) do
+                if child:IsA("ScreenGui") then
+                    set[child] = true
+                end
+            end
+        end
+    end
+    return set
+end
+
+for _, root in ipairs(guiRoots()) do
+    local ok, children = pcall(function()
+        return root:GetChildren()
+    end)
+    if ok then
+        for _, child in ipairs(children) do
+            if child.Name == "OpahX_ESP" or child.Name == "OpahX_Status" then
+                pcall(function()
+                    child:Destroy()
+                end)
+            end
+        end
+    end
+end
+
+local Stubs = {installed = {}}
+
+do
+    local defaults = {
+        isfolder = function()
+            return false
+        end,
+        makefolder = function()
+        end,
+        isfile = function()
+            return false
+        end,
+        readfile = function()
+            return ""
+        end,
+        writefile = function()
+        end,
+    }
+    for name, stub in pairs(defaults) do
+        if type(Exec[name]) ~= "function" and type(env[name]) ~= "function" then
+            env[name] = stub
+            Stubs.installed[#Stubs.installed + 1] = name
+        end
+    end
+    Maid.onClean(function()
+        for _, name in ipairs(Stubs.installed) do
+            env[name] = nil
+        end
+    end)
+end
+
+local function httpGet(url)
+    local ok, body = pcall(function()
+        return game:HttpGet(url)
+    end)
+    if ok and type(body) == "string" and body ~= "" then
+        return body
+    end
+    local request = Exec.request
+    if request then
+        local okRequest, response = pcall(request, {Url = url, Method = "GET"})
+        if okRequest and type(response) == "table" and type(response.Body) == "string"
+            and (response.StatusCode == 200 or response.Success == true) then
+            return response.Body
+        end
+    end
+    return nil
+end
+
+local function loadLibrary()
+    local source = httpGet(LIBRARY_URL)
+    if type(source) ~= "string" or #source < 200 or string.find(source, "404: Not Found", 1, true) then
+        return nil
+    end
+    local compile = Exec.loadstring
+    if not compile then
+        return nil
+    end
+    local okCompile, chunk = pcall(compile, source)
+    if not okCompile or type(chunk) ~= "function" then
+        return nil
+    end
+    local okRun, library = pcall(chunk)
+    if not okRun or type(library) ~= "table" or type(library.Window) ~= "function" then
+        return nil
+    end
+    return library
+end
+
+local Library = loadLibrary()
+if not Library or not alive() then
+    destroyAll()
+    return
+end
 
 local function detectLocale()
     local candidates = {}
-    pcall(function()
-        local id = LocalizationService.RobloxLocaleId
-        if type(id) == "string" and id ~= "" then
-            candidates[#candidates + 1] = id:lower()
-        end
+    local function push(getter)
+        pcall(function()
+            local id = getter()
+            if type(id) == "string" and id ~= "" then
+                candidates[#candidates + 1] = id:lower()
+            end
+        end)
+    end
+    push(function()
+        return LocalizationService.RobloxLocaleId
     end)
-    pcall(function()
-        local id = LocalPlayer:GetAttribute("Locale")
-        if type(id) == "string" and id ~= "" then
-            candidates[#candidates + 1] = id:lower()
-        end
+    push(function()
+        return LocalPlayer:GetAttribute("Locale")
     end)
-    pcall(function()
-        local id = LocalPlayer:GetAttribute("Language")
-        if type(id) == "string" and id ~= "" then
-            candidates[#candidates + 1] = id:lower()
-        end
+    push(function()
+        return LocalPlayer:GetAttribute("Language")
     end)
-    pcall(function()
-        local id = Workspace:GetAttribute("Locale")
-        if type(id) == "string" and id ~= "" then
-            candidates[#candidates + 1] = id:lower()
-        end
+    push(function()
+        return Workspace:GetAttribute("Locale")
     end)
-    pcall(function()
-        local id = Workspace:GetAttribute("Language")
-        if type(id) == "string" and id ~= "" then
-            candidates[#candidates + 1] = id:lower()
-        end
+    push(function()
+        return Workspace:GetAttribute("Language")
     end)
-    pcall(function()
-        local id = LocalizationService:GetSystemLocaleId()
-        if type(id) == "string" and id ~= "" then
-            candidates[#candidates + 1] = id:lower()
-        end
+    push(function()
+        return LocalizationService:GetSystemLocaleId()
     end)
     for _, id in ipairs(candidates) do
         if id:find("^id") or id:find("indonesia") then
@@ -82,7 +343,6 @@ local CurrentLocale = detectLocale()
 
 local Tr = {
     en = {
-        unsupported_warn = "PlaceId not supported: ",
         esp_semak = "ESP Bush",
         esp_generator = "ESP Generator",
         esp_oyen = "ESP Oyen",
@@ -112,15 +372,12 @@ local Tr = {
         color_cyan = "CYAN",
         color_blue = "BLUE",
         color_purple = "PURPLE",
-        not_yet = "not yet",
         bar_not_found = "Bar not found yet",
         searching_marker = "Searching for marker...",
         bar_detected = "Bar detected (%d hits)",
-        auto_gen_off_status = "Auto generator OFF",
         waiting_bar = "Waiting for generator bar..."
     },
     id = {
-        unsupported_warn = "PlaceId tidak didukung: ",
         esp_semak = "ESP Semak",
         esp_generator = "ESP Generator",
         esp_oyen = "ESP Oyen",
@@ -150,15 +407,12 @@ local Tr = {
         color_cyan = "CYAN",
         color_blue = "BIRU",
         color_purple = "UNGU",
-        not_yet = "belum",
         bar_not_found = "Bar belum ditemukan",
         searching_marker = "Mencari penanda...",
         bar_detected = "Bar terdeteksi (%d hit)",
-        auto_gen_off_status = "Auto generator OFF",
         waiting_bar = "Menunggu bar generator..."
     },
     my = {
-        unsupported_warn = "PlaceId tidak disokong: ",
         esp_semak = "ESP Semak",
         esp_generator = "ESP Penjana",
         esp_oyen = "ESP Oyen",
@@ -188,199 +442,123 @@ local Tr = {
         color_cyan = "SIAN",
         color_blue = "BIRU",
         color_purple = "UNGU",
-        not_yet = "belum lagi",
         bar_not_found = "Bar belum dijumpai",
         searching_marker = "Mencari penanda...",
         bar_detected = "Bar dikesan (%d hit)",
-        auto_gen_off_status = "Auto penjana OFF",
         waiting_bar = "Menunggu bar penjana..."
     }
 }
 
 local function T(key, ...)
     local lang = Tr[CurrentLocale] or Tr.en
-    local text = lang[key]
-    if not text then
-        text = Tr.en[key] or key
-    end
+    local text = lang[key] or Tr.en[key] or key
     if select("#", ...) > 0 then
         return string.format(text, ...)
     end
     return text
 end
 
-local SURVIVAL_PLACE_ID = 72455092326817
-local OPAH_PLACE_IDS = {
-    [91246277860636] = true,
-    [101051454784523] = true,
-    [120152307944770] = true,
-}
-
-local isSurvivalPlace = (game.PlaceId == SURVIVAL_PLACE_ID)
-local isOpahPlace = (OPAH_PLACE_IDS[game.PlaceId] == true)
-
--- Semua notifikasi dimatikan: fungsi ini sengaja kosong.
-local function sendRobloxNotif() end
-
-if not isSurvivalPlace and not isOpahPlace then
-    warn(T("unsupported_warn") .. tostring(game.PlaceId))
-    return
-end
-
 local FolderName = "OpahX"
 local ConfigPath = FolderName .. "/OpahHelper.json"
+local ConfigFallbackPath = "OpahHelper.json"
+
+local PERSIST_KEYS = {
+    "EspOpah", "EspPlayer", "EspSemak", "EspGenerator", "EspOyen",
+    "InfiniteSprint", "SpeedModifier", "DoubleJump", "Noclip", "AutoSkip", "Fullbright",
+}
+
+local PERSIST_SET = {}
+for _, key in ipairs(PERSIST_KEYS) do
+    PERSIST_SET[key] = true
+end
 
 local State = {
     EspOpah = false,
     EspPlayer = false,
+    EspSemak = false,
+    EspGenerator = false,
+    EspOyen = false,
     InfiniteSprint = false,
     SpeedModifier = true,
     DoubleJump = false,
     Noclip = false,
-    UpdateDelay = 0.5,
     AutoSkip = true,
     Fullbright = false,
     AutoGenerator = false,
     AutoKeran = false,
     AutoSekring = false,
-    AutoOyen = false,
 }
 
-local function loadConfig()
-    if not (isfile and readfile) or not isfile(ConfigPath) then
+local Files = {}
+
+function Files.path()
+    if Exec.makefolder and Exec.isfolder then
+        return ConfigPath
+    end
+    return ConfigFallbackPath
+end
+
+function Files.load()
+    if not (Exec.isfile and Exec.readfile) then
         return
     end
-    local success, data = pcall(function()
-        return HttpService:JSONDecode(readfile(ConfigPath))
+    local path = Files.path()
+    local okExists, exists = pcall(Exec.isfile, path)
+    if not okExists or not exists then
+        return
+    end
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(Exec.readfile(path))
     end)
-    if success and type(data) == "table" then
-        for key, value in pairs(data) do
-            if State[key] ~= nil and type(value) == type(State[key]) then
-                State[key] = value
+    if ok and type(data) == "table" then
+        for _, key in ipairs(PERSIST_KEYS) do
+            if type(data[key]) == type(State[key]) then
+                State[key] = data[key]
             end
         end
     end
 end
 
-local function saveConfig()
-    if makefolder and isfolder and not isfolder(FolderName) then
-        pcall(makefolder, FolderName)
-    end
-    if writefile then
-        pcall(function()
-            writefile(ConfigPath, HttpService:JSONEncode(State))
-        end)
-    end
-end
-
-loadConfig()
--- Auto Perfect Generator selalu OFF saat script baru dijalankan.
-State.AutoGenerator = false
-
-local originalLighting = {
-    Brightness = Lighting.Brightness,
-    ClockTime = Lighting.ClockTime,
-    FogEnd = Lighting.FogEnd,
-    GlobalShadows = Lighting.GlobalShadows,
-    Ambient = Lighting.Ambient,
-    OutdoorAmbient = Lighting.OutdoorAmbient,
-}
-
-local function setFullbright(enabled)
-    State.Fullbright = enabled
-    if not enabled then
-        for prop, val in pairs(originalLighting) do
-            pcall(function()
-                Lighting[prop] = val
-            end)
-        end
-    end
-end
-
-local function applyFullbrightFrame()
-    if not State.Fullbright then
+function Files.save()
+    if not Exec.writefile then
         return
     end
-    Lighting.Brightness = 2
-    Lighting.ClockTime = 14
-    Lighting.FogEnd = 1000000
-    Lighting.GlobalShadows = false
-    Lighting.Ambient = Color3.fromRGB(200, 200, 200)
-    Lighting.OutdoorAmbient = Color3.fromRGB(200, 200, 200)
-end
-
-local SPEED_MODIFIER_MULTIPLIER = 1.2
-local originalSpeedMultiplier = LocalPlayer:GetAttribute("SpeedMultiplier") or 1
-
-local function applySpeedModifier()
-    local targetMultiplier = State.SpeedModifier and SPEED_MODIFIER_MULTIPLIER or originalSpeedMultiplier
-    pcall(function()
-        if LocalPlayer:GetAttribute("SpeedMultiplier") ~= targetMultiplier then
-            LocalPlayer:SetAttribute("SpeedMultiplier", targetMultiplier)
+    if Exec.makefolder and Exec.isfolder then
+        local ok, has = pcall(Exec.isfolder, FolderName)
+        if ok and not has then
+            pcall(Exec.makefolder, FolderName)
         end
+    end
+    local payload = {}
+    for _, key in ipairs(PERSIST_KEYS) do
+        payload[key] = State[key]
+    end
+    pcall(function()
+        Exec.writefile(Files.path(), HttpService:JSONEncode(payload))
     end)
 end
 
-local function getCutsceneSkipButton()
-    local cutsceneGui = PlayerGui:FindFirstChild("CutsceneGui")
-    if not cutsceneGui then
-        return nil, nil
-    end
-    local skipButton = cutsceneGui:FindFirstChild("SkipButton", true)
-    return cutsceneGui, skipButton
-end
+Files.load()
 
-local function isCutsceneActive()
-    local cutsceneGui, skipButton = getCutsceneSkipButton()
-    if not cutsceneGui or not skipButton then
-        return false
-    end
-    local guiEnabled = true
-    local buttonVisible = false
-    pcall(function()
-        if cutsceneGui:IsA("ScreenGui") then
-            guiEnabled = cutsceneGui.Enabled
-        end
-        if skipButton:IsA("GuiObject") then
-            buttonVisible = skipButton.Visible
-        end
-    end)
-    return guiEnabled and buttonVisible
-end
-
-local function triggerSkipCutscene()
-    if not isCutsceneActive() then
-        return false
-    end
-    local _, skipButton = getCutsceneSkipButton()
-    if not skipButton then
-        return false
-    end
-    local active = false
-    pcall(function()
-        active = skipButton.Active and skipButton.AutoButtonColor
-    end)
-    if active and typeof(getconnections) == "function" then
-        local fired = false
-        local ok = pcall(function()
-            for _, conn in ipairs(getconnections(skipButton.Activated)) do
-                pcall(function()
-                    conn:Fire()
-                    fired = true
-                end)
-            end
-        end)
-        return ok and fired
-    end
-    return false
-end
-
-local skipTimer = 0
-local SkipInterval = 0.1
+local Features = {apply = {}, applied = {}}
+local UI = {toggles = {}, ready = false, syncing = false}
 
 local function getRoot()
     local character = LocalPlayer.Character
-    return character and character:FindFirstChild("HumanoidRootPart")
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+    if root and root:IsA("BasePart") and root.Parent then
+        return root
+    end
+    return nil
+end
+
+local function getHumanoid()
+    local character = LocalPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+    if humanoid and humanoid.Health > 0 then
+        return humanoid
+    end
+    return nil
 end
 
 local function getDistance(position)
@@ -391,1502 +569,220 @@ local function getDistance(position)
     return math.floor((position - root.Position).Magnitude)
 end
 
-local GuiParent
-pcall(function()
-    if typeof(gethui) == "function" then
-        GuiParent = gethui()
+local function waitFor(seconds, shouldContinue)
+    local deadline = os.clock() + seconds
+    while alive() and (not shouldContinue or shouldContinue()) and os.clock() < deadline do
+        RunService.Heartbeat:Wait()
     end
-end)
-
-local EspGui = Instance.new("ScreenGui")
-EspGui.Name = "OpahX_ESP"
-EspGui.ResetOnSpawn = false
-EspGui.IgnoreGuiInset = true
-EspGui.DisplayOrder = 998
-EspGui.Parent = GuiParent or PlayerGui
-
-local ActiveEsp = {}
-
-local function removeEsp(id)
-    local entry = ActiveEsp[id]
-    if not entry then
-        return
-    end
-    if entry.Billboard then
-        pcall(function()
-            entry.Billboard:Destroy()
-        end)
-    end
-    if entry.Highlight then
-        pcall(function()
-            entry.Highlight:Destroy()
-        end)
-    end
-    ActiveEsp[id] = nil
+    return alive() and (not shouldContinue or shouldContinue())
 end
 
-local function clearEsp()
-    for id in pairs(ActiveEsp) do
-        removeEsp(id)
-    end
-end
+local GuiUtil = {ignoredNames = {OpahX_ESP = true, OpahX_Status = true}}
 
-local function updateEsp(id, anchor, highlightAdornee, text, color)
-    pcall(function()
-        if not anchor or not anchor.Parent or not anchor:IsA("BasePart") then
-            removeEsp(id)
-            return
-        end
-        if not highlightAdornee or not highlightAdornee.Parent or not (highlightAdornee:IsA("Model") or highlightAdornee:IsA("BasePart")) then
-            highlightAdornee = anchor
-        end
-        text = tostring(text or "Unknown")
-        color = typeof(color) == "Color3" and color or Color3.new(1, 1, 1)
-        local old = ActiveEsp[id]
-        if old and old.Anchor == anchor and old.Target == highlightAdornee and old.Billboard and old.Billboard.Parent and old.Highlight and old.Highlight.Parent then
-            if old.Text ~= text then
-                old.Text = text
-                old.Label.Text = text
-            end
-            if old.Color ~= color then
-                old.Color = color
-                old.Label.TextColor3 = color
-                old.Highlight.FillColor = color
-                old.Highlight.OutlineColor = color
-            end
-            return
-        end
-        removeEsp(id)
-        local billboard = Instance.new("BillboardGui")
-        billboard.Name = "ItemESP_Billboard"
-        billboard.Adornee = anchor
-        billboard.Size = UDim2.fromOffset(220, 24)
-        billboard.StudsOffset = Vector3.new(0, 1.8, 0)
-        billboard.AlwaysOnTop = true
-        billboard.MaxDistance = 10000
-        billboard.Parent = EspGui
-        local label = Instance.new("TextLabel")
-        label.Name = "ItemName"
-        label.BackgroundTransparency = 1
-        label.Size = UDim2.fromScale(1, 1)
-        label.Font = Enum.Font.GothamBold
-        label.TextSize = 13
-        label.TextColor3 = color
-        label.TextStrokeColor3 = Color3.new(0, 0, 0)
-        label.TextStrokeTransparency = 0
-        label.Text = text
-        label.Parent = billboard
-        local highlight = Instance.new("Highlight")
-        highlight.Name = "ItemESP_Highlight"
-        highlight.Adornee = highlightAdornee
-        highlight.FillColor = color
-        highlight.OutlineColor = color
-        highlight.FillTransparency = 0.7
-        highlight.OutlineTransparency = 0
-        highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-        highlight.Parent = EspGui
-        ActiveEsp[id] = {
-            Billboard = billboard,
-            Label = label,
-            Highlight = highlight,
-            Anchor = anchor,
-            Target = highlightAdornee,
-            Text = text,
-            Color = color
-        }
-    end)
-end
-
-local GROUPS = {
-    semak     = { enabled = true, baseColor = Color3.fromRGB(0, 255, 100), label = T("esp_semak") },
-    generator = { enabled = true, baseColor = Color3.fromRGB(0, 150, 255), label = T("esp_generator") },
-    oyen      = { enabled = true, baseColor = Color3.fromRGB(255, 165, 0), label = T("esp_oyen") },
-}
-
-local CONFIG = {
-    HereDistance = 40,
-    FlightSpeed  = 150,
-    MinDuration  = 0.1,
-    MaxDuration  = 3.0,
-    OyenOffset   = Vector3.new(0, 3, 0),
-}
-
-local AUTO_GENERATOR_CONFIG = {
-    AUTO_HIT            = State.AutoGenerator,
-    LEAD_TIME           = 0.03,
-    LEAD_PING_FACTOR    = 0.5,
-    MAX_LEAD            = 0.12,
-    EDGE_MARGIN         = 0.008,
-    HIT_COOLDOWN        = 0.12,
-    GREEN_HUE_RANGE     = {0.22, 0.45},
-    MIN_SAT             = 0.35,
-    MIN_VAL             = 0.30,
-    FALLBACK_GREEN      = {0.55, 0.66},
-    BUTTON_KEYWORDS     = {
-        "TENDANG", "SEPAK", "TEMBAK", "HOOK", "PUKUL", "CATCH", "AMBIL", "PENCET",
-        "TANGKAP", "TEKAN", "CANGKUK", "KUIS",
-        "KICK", "SHOOT", "PUNCH", "TAKE", "PRESS", "GRAB"
-    },
-    BUTTON_OVERRIDE     = "",
-    MARKER_OVERRIDE     = "",
-    -- Dipercepat: deteksi bar pelangi dicek tiap 0.02 detik (sebelumnya 0.04).
-    RESCAN_SECONDS      = 0.05,
-    -- Dipercepat: kalau yang terkunci baru bar cadangan, cek bar pelangi tiap 0.05 detik.
-    FALLBACK_RESCAN_SECONDS = 0.05,
-    BUTTON_REFRESH_SECONDS = 0.15,
-}
-
-local CLICK_DISTANCE = 0.5
-local OYEN_END_POS   = Vector3.new(-151.7, 18.9, 192.5)
-
-local espData = {}
-local isFlying = false
-local savedCharRef = nil
-local autoToken = 0
-local autoActive = false
-local autoTarget = nil
-local oyenPlacedNotified = false
-
-local autoGeneratorEnabled = State.AutoGenerator
-local autoGeneratorBar = nil
-local autoGeneratorGradient = nil
-local autoGeneratorCursor = nil
-local autoGeneratorButtons = nil
-local autoGeneratorNextRescan = 0
-local autoGeneratorNextSnapTry = 0
-local autoGeneratorNextButtonRefresh = 0
-local autoGeneratorVelocity = 0
-local autoGeneratorLastT = nil
-local autoGeneratorLastSampleTime = nil
-local autoGeneratorLastFire = -100
-local autoGeneratorPrevSnapshot = nil
-local autoGeneratorHits = 0
-local autoGeneratorStatus = T("waiting_bar")
-local autoGeneratorColorText = "-"
-local autoGeneratorStatusColor = Color3.fromRGB(255, 210, 120)
-local autoGeneratorBarIsRainbow = false
-local autoGeneratorBarScope = nil
-local autoGeneratorGreenZones = nil
-local autoGeneratorNextGreenRefresh = 0
-local autoGeneratorScanDirty = true
-local autoGeneratorWatchedGuis = {}
-local autoGeneratorRainbowGradients = {}
-local autoGeneratorLearnedMarker = nil
-
-local function resolveTarget(name)
-    if name:match("^Semak_%d+$") or name == "Semak" then return T("target_semak"), "semak" end
-    if name:match("^Genset") then return T("target_generator"), "generator" end
-    if name == "Oyen" then return T("target_oyen"), "oyen" end
-    return nil, nil
-end
-
-local function getSurvAnchor(inst)
-    if inst:IsA("BasePart") then return inst end
-    if inst:IsA("Model") then
-        return inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true)
-    end
-    return nil
-end
-
-local function getSurvPosition(inst)
-    if not inst or not inst.Parent then return nil end
-    if inst:IsA("BasePart") then return inst.Position end
-    if inst:IsA("Model") then
-        local ok, cf = pcall(function() return inst:GetBoundingBox() end)
-        if ok and cf then return cf.Position end
-    end
-    return nil
-end
-
-local function getPartPosition(inst)
-    if not inst or not inst.Parent then return nil end
-    if inst:IsA("BasePart") then return inst.Position end
-    if inst:IsA("Attachment") then return inst.WorldPosition end
-    if inst:IsA("Model") then
-        local primary = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true)
-        if primary then return primary.Position end
-    end
-    return nil
-end
-
-local function hasProximityPrompt(inst)
-    if inst:IsA("ProximityPrompt") then return true end
-    for _, d in ipairs(inst:GetDescendants()) do
-        if d:IsA("ProximityPrompt") then return true end
-    end
-    return false
-end
-
-local function triggerCD(cd)
-    if not cd or not cd:IsA("ClickDetector") then return false end
-    pcall(function()
-        cd.MaxActivationDistance = math.max(cd.MaxActivationDistance, CLICK_DISTANCE)
-        if type(fireclickdetector) == "function" then
-            fireclickdetector(cd)
-        end
-    end)
-    return true
-end
-
-local function handlePrompt(prompt)
-    if not prompt or not prompt:IsA("ProximityPrompt") then return end
-    pcall(function()
-        prompt.HoldDuration = 0
-        prompt.RequiresLineOfSight = false
-    end)
-    if type(fireproximityprompt) == "function" then
-        pcall(function() fireproximityprompt(prompt) end)
-    end
-end
-
-local function cancelAuto()
-    autoToken = autoToken + 1
-    autoActive = false
-    autoTarget = nil
-end
-
-local function clickOyenDescendants(oyenInst)
-    if not oyenInst or not oyenInst.Parent then return end
-    for _, desc in ipairs(oyenInst:GetDescendants()) do
-        if desc:IsA("ClickDetector") then
-            triggerCD(desc)
-        elseif desc:IsA("ProximityPrompt") then
-            handlePrompt(desc)
-        end
-    end
-end
-
-local function teleportToEnd()
-    local hrp = getRoot()
-    if hrp then
-        hrp.Anchored = false
-        hrp.CFrame = CFrame.new(OYEN_END_POS)
-        hrp.AssemblyLinearVelocity = Vector3.zero
-    end
-end
-
-local function startAutoOyen(oyenInst)
-    cancelAuto()
-    autoToken = autoToken + 1
-    local myToken = autoToken
-    autoActive = true
-    autoTarget = oyenInst
-    task.spawn(function()
-        while autoToken == myToken do
-            if not oyenInst or not oyenInst.Parent then
-                autoActive = false
-                while isFlying and autoToken == myToken do
-                    task.wait(0.05)
-                end
-                if autoToken ~= myToken then return end
-                autoTarget = nil
-                teleportToEnd()
-                return
-            end
-            clickOyenDescendants(oyenInst)
-            if not isFlying then
-                for _ = 1, 5 do
-                    if autoToken ~= myToken then return end
-                    if not oyenInst or not oyenInst.Parent then break end
-                    clickOyenDescendants(oyenInst)
-                    task.wait(0.1)
-                end
-                if autoToken ~= myToken then return end
-                autoActive = false
-                autoTarget = nil
-                teleportToEnd()
-                return
-            end
-            task.wait(0.1)
-        end
-    end)
-end
-
-local function getNearestOyen()
-    local hrp = getRoot()
-    if not hrp then return nil end
-    local closest, closestDist = nil, math.huge
-    for inst, data in pairs(espData) do
-        if data.group == "oyen" and inst and inst.Parent then
-            local pos = getSurvPosition(inst)
-            if pos then
-                local d = (pos - hrp.Position).Magnitude
-                if d < closestDist then
-                    closestDist = d
-                    closest = inst
-                end
-            end
-        end
-    end
-    return closest
-end
-
-local function flyToCFrame(targetCFrame, onDone)
-    if isFlying then return false end
-    local hrp = getRoot()
-    if not hrp then return false end
-    isFlying = true
-    savedCharRef = LocalPlayer.Character
-    hrp.Anchored = true
-    local dist = (hrp.Position - targetCFrame.Position).Magnitude
-    local duration = math.clamp(dist / CONFIG.FlightSpeed, CONFIG.MinDuration, CONFIG.MaxDuration)
-    task.spawn(function()
-        local tw = TweenService:Create(
-            hrp,
-            TweenInfo.new(duration, Enum.EasingStyle.Linear),
-            {CFrame = targetCFrame}
-        )
-        tw:Play()
-        tw.Completed:Wait()
-        local currentHrp = getRoot()
-        if currentHrp == hrp and hrp.Parent and LocalPlayer.Character == savedCharRef then
-            hrp.Anchored = false
-            hrp.AssemblyLinearVelocity = Vector3.zero
-        end
-        isFlying = false
-        if onDone then task.spawn(onDone) end
-    end)
-    return true
-end
-
-local function flyToOyen()
-    if not isSurvivalPlace then
-        return
-    end
-    if isFlying then
-        return
-    end
-    local hrp = getRoot()
-    if not hrp then return end
-    local oyen = getNearestOyen()
-    if not oyen then
-        return
-    end
-    local oyenPos = getSurvPosition(oyen)
-    if not oyenPos then
-        return
-    end
-    if autoActive and autoTarget == oyen then
-        return
-    end
-    local targetCFrame = CFrame.new(oyenPos + CONFIG.OyenOffset)
-    local ok = flyToCFrame(targetCFrame)
-    if ok then
-        startAutoOyen(oyen)
-    end
-end
-
-local function createESP(inst, displayName, groupKey)
-    if espData[inst] then return end
-    local anchor = getSurvAnchor(inst)
-    if not anchor then return end
-    local group = GROUPS[groupKey]
-    local hl = Instance.new("Highlight")
-    hl.Adornee = inst
-    hl.FillColor = group.baseColor
-    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-    hl.FillTransparency = 0.5
-    hl.OutlineTransparency = 0
-    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    hl.Enabled = group.enabled
-    hl.Parent = anchor
-    local bb = Instance.new("BillboardGui")
-    bb.Adornee = anchor
-    bb.Size = UDim2.new(0, 100, 0, 32)
-    bb.StudsOffset = Vector3.new(0, 2.5, 0)
-    bb.AlwaysOnTop = true
-    bb.MaxDistance = 1000000
-    bb.Enabled = group.enabled
-    bb.Parent = anchor
-    local here = Instance.new("TextLabel")
-    here.Size = UDim2.new(1, 0, 0, 14)
-    here.Position = UDim2.new(0, 0, -0.5, 0)
-    here.BackgroundTransparency = 1
-    here.TextColor3 = group.baseColor
-    here.TextStrokeTransparency = 0
-    here.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
-    here.Font = Enum.Font.GothamBlack
-    here.TextScaled = true
-    here.Text = T("here_label")
-    here.Visible = false
-    here.Parent = bb
-    local name = Instance.new("TextLabel")
-    name.Size = UDim2.new(1, 0, 0, 14)
-    name.Position = UDim2.new(0, 0, 0.5, 0)
-    name.BackgroundTransparency = 1
-    name.TextColor3 = group.baseColor
-    name.TextStrokeTransparency = 0
-    name.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-    name.Font = Enum.Font.GothamBold
-    name.TextScaled = true
-    name.Text = displayName or inst.Name
-    name.Parent = bb
-    espData[inst] = {
-        highlight = hl,
-        billboard = bb,
-        hereLabel = here,
-        nameLabel = name,
-        anchor = anchor,
-        displayName = displayName,
-        group = groupKey,
-    }
-end
-
-local function removeESP(inst)
-    local d = espData[inst]
-    if d then
-        pcall(function() d.highlight:Destroy() end)
-        pcall(function() d.billboard:Destroy() end)
-        espData[inst] = nil
-    end
-end
-
-local function tryAdd(d)
-    if not (d:IsA("BasePart") or d:IsA("Model")) then return end
-    local display, groupKey = resolveTarget(d.Name)
-    if display then
-        pcall(createESP, d, display, groupKey)
-    end
-end
-
-local function applyToggle()
-    for _, data in pairs(espData) do
-        pcall(function()
-            local enabled = GROUPS[data.group].enabled
-            data.billboard.Enabled = enabled
-            data.highlight.Enabled = enabled
-        end)
-    end
-end
-
-local function autoGeneratorRootList()
-    return {PlayerGui}
-end
-
-local function autoGeneratorCollectVisible(node, out)
-    for _, child in ipairs(node:GetChildren()) do
-        if child.Name == "OpahX_ESP" then
-            -- Skip our own ESP gui.
-        elseif child:IsA("LayerCollector") then
-            if child.Enabled then
-                autoGeneratorCollectVisible(child, out)
-            end
-        elseif child:IsA("GuiObject") then
-            if child.Visible
-                and not (child:IsA("CanvasGroup") and child.GroupTransparency >= 0.99) then
-                out[#out + 1] = child
-                autoGeneratorCollectVisible(child, out)
-            end
-        elseif child:IsA("Folder") then
-            autoGeneratorCollectVisible(child, out)
-        end
-    end
-    return out
-end
-
-local function autoGeneratorNearScreen(object)
+function GuiUtil.viewport()
     local camera = Workspace.CurrentCamera
-    if not camera then return true end
-    local corner = object.AbsolutePosition
-    local size = object.AbsoluteSize
-    if size.X < 1 or size.Y < 1 then return false end
-    local view = camera.ViewportSize
-    return corner.X < view.X + 80 and corner.Y < view.Y + 80
-        and corner.X + size.X > -80 and corner.Y + size.Y > -80
+    if camera then
+        return camera.ViewportSize
+    end
+    return Vector2.new(1920, 1080)
 end
 
-local function autoGeneratorChainVisible(object)
-    local node = object
-    while node and node ~= game do
-        if node:IsA("GuiObject") and not node.Visible then
-            return false
-        end
-        if node:IsA("LayerCollector") and not node.Enabled then
-            return false
-        end
-        node = node.Parent
-    end
-    return object ~= nil and object.Parent ~= nil
-end
-
-local function autoGeneratorButtonMatches(object)
-    local label = string.upper(tostring(object.Name))
-    if object:IsA("TextButton") then
-        label = label .. " " .. string.upper(tostring(object.Text))
-    end
-    for _, keyword in ipairs(AUTO_GENERATOR_CONFIG.BUTTON_KEYWORDS) do
-        if string.find(label, keyword, 1, true) then
-            return true
-        end
-    end
-    if AUTO_GENERATOR_CONFIG.BUTTON_OVERRIDE ~= ""
-        and string.find(label, string.upper(AUTO_GENERATOR_CONFIG.BUTTON_OVERRIDE), 1, true) then
-        return true
-    end
-    return false
-end
-
-local function autoGeneratorFireSignal(sig)
-    local fn = firesignal
-    if type(fn) ~= "function" then
-        fn = rawget(_G, "firesignal")
-    end
-    if type(fn) ~= "function" then return false end
-    return pcall(fn, sig)
-end
-
-local function autoGeneratorHasConnections(sig)
-    if type(getconnections) ~= "function" then return nil end
-    local ok, result = pcall(getconnections, sig)
-    if ok and type(result) == "table" then return #result end
-    return nil
-end
-
-local function autoGeneratorPress(button)
-    if not button or not button.Parent then return false end
-    local fired = false
-    for _, eventName in ipairs({"Activated", "MouseButton1Click", "MouseButton1Down"}) do
-        local signal = button[eventName]
-        if signal then
-            local count = autoGeneratorHasConnections(signal)
-            if count == nil or count > 0 then
-                if autoGeneratorFireSignal(signal) then
-                    fired = true
-                end
-                if autoGeneratorHasConnections(signal) == nil then
-                    break
-                end
-            end
-        end
-    end
-    if fired then return true end
-    local mouseClick = rawget(_G, "mouse1click")
-    if type(mouseClick) ~= "function" then
-        mouseClick = mouse1click
-    end
-    if type(mouseClick) == "function" then
-        local position = button.AbsolutePosition
-        local size = button.AbsoluteSize
-        if pcall(mouseClick, position.X + size.X / 2, position.Y + size.Y / 2) then
-            return true
-        end
-        if pcall(mouseClick) then
-            return true
-        end
-    end
-    return false
-end
-
-local function autoGeneratorHueDistance(a, b)
-    local distance = math.abs(a - b)
-    distance = distance - math.floor(distance)
-    return math.min(distance, 1 - distance)
-end
-
-local function autoGeneratorIsRainbow(sequence)
-    local keypoints = sequence.Keypoints
-    if #keypoints < 3 then return false end
-    local hues = {}
-    for i = 1, #keypoints do
-        local hue, saturation = Color3.toHSV(keypoints[i].Value)
-        hues[i] = {h = hue, s = saturation}
-    end
-    for i = 1, #hues do
-        for j = i + 1, #hues do
-            if hues[i].s > 0.4 and hues[j].s > 0.4
-                and autoGeneratorHueDistance(hues[i].h, hues[j].h) > 0.25 then
-                return true
-            end
-        end
-    end
-    return false
-end
-
-local function autoGeneratorSampleSequence(sequence, timePosition)
-    timePosition = math.clamp(timePosition, 0, 1)
-    local keypoints = sequence.Keypoints
-    if timePosition <= keypoints[1].Time then
-        return keypoints[1].Value
-    end
-    for i = 1, #keypoints - 1 do
-        local a, b = keypoints[i], keypoints[i + 1]
-        if timePosition >= a.Time and timePosition <= b.Time then
-            local span = b.Time - a.Time
-            local alpha = span > 0 and (timePosition - a.Time) / span or 0
-            return a.Value:Lerp(b.Value, alpha)
-        end
-    end
-    return keypoints[#keypoints].Value
-end
-
-local function autoGeneratorIsGreen(color)
-    local hue, saturation, value = Color3.toHSV(color)
-    return hue >= AUTO_GENERATOR_CONFIG.GREEN_HUE_RANGE[1]
-        and hue <= AUTO_GENERATOR_CONFIG.GREEN_HUE_RANGE[2]
-        and saturation >= AUTO_GENERATOR_CONFIG.MIN_SAT
-        and value >= AUTO_GENERATOR_CONFIG.MIN_VAL
-end
-
--- Warna merah (dipakai sebagai pengaman: merah tidak pernah diklik).
-local function autoGeneratorIsRed(color)
-    local hue, saturation, value = Color3.toHSV(color)
-    return (hue < 0.05 or hue > 0.95)
-        and saturation >= AUTO_GENERATOR_CONFIG.MIN_SAT
-        and value >= AUTO_GENERATOR_CONFIG.MIN_VAL
-end
-
-local function autoGeneratorColorName(color)
-    local hue, saturation = Color3.toHSV(color)
-    if saturation < 0.25 then return T("color_white_gray") end
-    if hue < 0.05 or hue > 0.95 then return T("color_red") end
-    if hue < 0.11 then return T("color_orange") end
-    if hue < 0.19 then return T("color_yellow") end
-    if hue < 0.45 then return T("color_green") end
-    if hue < 0.55 then return T("color_cyan") end
-    if hue < 0.70 then return T("color_blue") end
-    if hue < 0.86 then return T("color_purple") end
-    return T("color_red")
-end
-
-local function autoGeneratorIsShown(object)
+function GuiUtil.chainVisible(object)
     if not object or not object.Parent then
         return false
     end
     local node = object
     while node and node ~= game do
-        if node:IsA("GuiObject") and not node.Visible then
-            return false
-        end
-        if node:IsA("LayerCollector") and not node.Enabled then
-            return false
-        end
-        if node:IsA("CanvasGroup") and node.GroupTransparency >= 0.99 then
-            return false
+        if node:IsA("GuiObject") then
+            if not node.Visible then
+                return false
+            end
+            if node:IsA("CanvasGroup") and node.GroupTransparency >= 0.99 then
+                return false
+            end
+        elseif node:IsA("LayerCollector") then
+            if not node.Enabled then
+                return false
+            end
         end
         node = node.Parent
-    end
-    local corner = object.AbsolutePosition
-    local size = object.AbsoluteSize
-    if size.X < 1 or size.Y < 1 then
-        return false
-    end
-    local camera = Workspace.CurrentCamera
-    if camera then
-        local view = camera.ViewportSize
-        if corner.X >= view.X or corner.Y >= view.Y
-            or corner.X + size.X <= 0 or corner.Y + size.Y <= -60 then
-            return false
-        end
     end
     return true
 end
 
-local function autoGeneratorScanGui()
-    -- One pruned pass over PlayerGui finds the bar and its button together.
-    local visible = autoGeneratorCollectVisible(PlayerGui, {})
-    local rainbow, rainbowWidth = nil, 0
-    local widest, widestWidth = nil, 0
-    local buttons = {}
-    local viewportHeight = 900
-    local camera = Workspace.CurrentCamera
-    if camera then viewportHeight = camera.ViewportSize.Y end
-    for _, object in ipairs(visible) do
-        if object:IsA("GuiButton") and autoGeneratorNearScreen(object)
-            and autoGeneratorButtonMatches(object) then
-            buttons[#buttons + 1] = object
-        end
-        local size = object.AbsoluteSize
-        if size.X >= 120 and size.X >= size.Y * 6 and autoGeneratorNearScreen(object) then
-            local gradient = object:FindFirstChildOfClass("UIGradient")
-            if gradient and autoGeneratorIsRainbow(gradient.Color) then
-                if size.X > rainbowWidth then
-                    rainbow, rainbowWidth = object, size.X
-                end
-            elseif size.Y <= 70 and size.Y >= 6
-                and (object.AbsolutePosition.Y + size.Y) > viewportHeight * 0.45 then
-                if size.X > widestWidth then
-                    widest, widestWidth = object, size.X
-                end
-            end
-        end
+function GuiUtil.onScreen(object)
+    local size = object.AbsoluteSize
+    if size.X < 1 or size.Y < 1 then
+        return false
     end
-    local bar = rainbow or widest
-    if bar and #buttons > 1 then
-        local barGui = bar:FindFirstAncestorOfClass("ScreenGui")
-        if barGui then
-            local sameGui = {}
-            for _, button in ipairs(buttons) do
-                if button:FindFirstAncestorOfClass("ScreenGui") == barGui then
-                    sameGui[#sameGui + 1] = button
-                end
-            end
-            if #sameGui > 0 then
-                buttons = sameGui
-            end
-        end
-    end
-    return bar, buttons, rainbow ~= nil
+    local corner = object.AbsolutePosition
+    local view = GuiUtil.viewport()
+    return corner.X < view.X + 40 and corner.Y < view.Y + 40
+        and corner.X + size.X > -40 and corner.Y + size.Y > -80
 end
 
-local function autoGeneratorFindButtons(scope)
-    local visible = autoGeneratorCollectVisible(scope or PlayerGui, {})
-    local buttons = {}
-    for _, object in ipairs(visible) do
-        if object:IsA("GuiButton") and autoGeneratorNearScreen(object)
-            and autoGeneratorButtonMatches(object) then
-            buttons[#buttons + 1] = object
-        end
+function GuiUtil.pressable(button)
+    if not button or not button.Parent or not button:IsA("GuiButton") then
+        return false
     end
-    return buttons
+    if not GuiUtil.chainVisible(button) or not GuiUtil.onScreen(button) then
+        return false
+    end
+    if button.Active == false then
+        return false
+    end
+    local okInteractable, interactable = pcall(function()
+        return button.Interactable
+    end)
+    if okInteractable and interactable == false then
+        return false
+    end
+    local size = button.AbsoluteSize
+    return size.X >= 4 and size.Y >= 4
 end
 
-local function autoGeneratorSnapshot(scope, barObject)
-    local snapshot = {}
-    if not scope or not barObject or not barObject.Parent then
-        return snapshot
-    end
-    local barPosition = barObject.AbsolutePosition
-    local barSize = barObject.AbsoluteSize
-    local visible = autoGeneratorCollectVisible(scope, {})
-    for _, object in ipairs(visible) do
-        if object ~= barObject then
-            local position = object.AbsolutePosition
-            local size = object.AbsoluteSize
-            local centerX = position.X + size.X * 0.5
-            local centerY = position.Y + size.Y * 0.5
-            if size.X >= 1 and size.Y >= 1
-                and size.X <= barSize.X * 1.05
-                and size.Y <= barSize.Y + 90
-                and centerX >= barPosition.X - 12
-                and centerX <= barPosition.X + barSize.X + 12
-                and centerY >= barPosition.Y - 60
-                and centerY <= barPosition.Y + barSize.Y + 60 then
-                snapshot[object] = {
-                    x = position.X,
-                    y = position.Y,
-                    w = size.X,
-                    h = size.Y,
-                }
+function GuiUtil.collect(node, out, limit)
+    for _, child in ipairs(node:GetChildren()) do
+        if limit and #out >= limit then
+            return out
+        end
+        if child:IsA("LayerCollector") then
+            if child.Enabled and not GuiUtil.ignoredNames[child.Name] then
+                GuiUtil.collect(child, out, limit)
             end
+        elseif child:IsA("GuiObject") then
+            if child.Visible and not (child:IsA("CanvasGroup") and child.GroupTransparency >= 0.99) then
+                out[#out + 1] = child
+                GuiUtil.collect(child, out, limit)
+            end
+        elseif child:IsA("Folder") then
+            GuiUtil.collect(child, out, limit)
         end
     end
-    return snapshot
+    return out
 end
 
-local function autoGeneratorFindCursorFromMotion(barObject, current, previous)
-    if not barObject or not barObject.Parent then return nil end
-    local barPosition = barObject.AbsolutePosition
-    local barSize = barObject.AbsoluteSize
-    local best, bestScore = nil, math.huge
-    for object, currentPosition in pairs(current) do
-        local previousPosition = previous[object]
-        if previousPosition and object and object.Parent then
-            local deltaX = math.abs(currentPosition.x - previousPosition.x)
-            local deltaWidth = math.abs(currentPosition.w - previousPosition.w)
-            if deltaX > 0.25 or deltaWidth > 0.25 then
-                local centerX = currentPosition.x + currentPosition.w * 0.5
-                local centerY = currentPosition.y + currentPosition.h * 0.5
-                if centerX >= barPosition.X - 12
-                    and centerX <= barPosition.X + barSize.X + 12
-                    and centerY >= barPosition.Y - 60
-                    and centerY <= barPosition.Y + barSize.Y + 60 then
-                    local score = currentPosition.w
-                    if object:IsA("GuiButton") then score = score + 5000 end
-                    if object:IsA("TextLabel") then score = score + 5000 end
-                    if currentPosition.w > barSize.X * 0.3 then score = score + 2000 end
-                    if score < bestScore then
-                        best, bestScore = object, score
-                    end
-                end
-            end
-        end
-    end
-    return best
-end
-
-local AUTO_GENERATOR_MARKER_WORDS = {
-    "CURSOR", "MARKER", "NEEDLE", "INDICATOR", "POINTER",
-    "PENANDA", "JARUM", "PANAH", "GARIS", "THUMB", "HANDLE", "KNOB"
-}
-
-local function autoGeneratorFindCursorByName(snapshot)
-    for object in pairs(snapshot) do
-        if object and object.Parent
-            and not object:IsA("TextLabel") and not object:IsA("GuiButton") then
-            local name = string.upper(tostring(object.Name))
-            for _, word in ipairs(AUTO_GENERATOR_MARKER_WORDS) do
-                if string.find(name, word, 1, true) then
-                    return object
-                end
-            end
+function GuiUtil.firstGradient(object)
+    for _, child in ipairs(object:GetChildren()) do
+        if child:IsA("UIGradient") and child.Enabled then
+            return child
         end
     end
     return nil
 end
 
-local function autoGeneratorCursorPosition(barObject, cursorObject)
-    local position = cursorObject.AbsolutePosition
-    local size = cursorObject.AbsoluteSize
-    local barPosition = barObject.AbsolutePosition
-    local barSize = barObject.AbsoluteSize
-    local centerX = position.X + size.X * 0.5
-    return math.clamp((centerX - barPosition.X) / math.max(barSize.X, 1), 0, 1)
-end
-
-local function autoGeneratorRefreshGreenZones()
-    autoGeneratorGreenZones = {}
-    local bar = autoGeneratorBar
-    if not bar or not bar.Parent or not bar.Parent:IsA("GuiObject") then
-        return
-    end
-    local visible = autoGeneratorCollectVisible(bar.Parent, {})
-    for _, object in ipairs(visible) do
-        if object ~= autoGeneratorCursor
-            and object.BackgroundTransparency < 0.9
-            and object.AbsoluteSize.X < bar.AbsoluteSize.X * 0.9
-            and autoGeneratorIsGreen(object.BackgroundColor3) then
-            autoGeneratorGreenZones[#autoGeneratorGreenZones + 1] = object
+function GuiUtil.clickPoint(object)
+    local position = object.AbsolutePosition
+    local size = object.AbsoluteSize
+    local x = position.X + size.X * 0.5
+    local y = position.Y + size.Y * 0.5
+    local gui = object:FindFirstAncestorOfClass("ScreenGui")
+    if gui and not gui.IgnoreGuiInset then
+        local ok, inset = pcall(function()
+            return GuiService:GetGuiInset()
+        end)
+        if ok and inset then
+            x = x + inset.X
+            y = y + inset.Y
         end
     end
+    return x, y
 end
 
-local function autoGeneratorGreenZoneAt(position)
-    local bar = autoGeneratorBar
-    if not bar or not bar.Parent then
-        return false
-    end
-    if not autoGeneratorGreenZones then
-        autoGeneratorRefreshGreenZones()
-    end
-    local x = bar.AbsolutePosition.X + position * bar.AbsoluteSize.X
-    local centerY = bar.AbsolutePosition.Y + bar.AbsoluteSize.Y * 0.5
-    for _, object in ipairs(autoGeneratorGreenZones) do
-        if object.Parent and object.Visible and object ~= autoGeneratorCursor then
-            local corner = object.AbsolutePosition
-            local size = object.AbsoluteSize
-            if x >= corner.X and x <= corner.X + size.X
-                and centerY >= corner.Y and centerY <= corner.Y + size.Y then
-                return true
+GuiUtil.events = {"Activated", "MouseButton1Click", "MouseButton1Down"}
+
+function GuiUtil.fireOne(button)
+    local fire = Exec.firesignal
+    local getConnections = Exec.getconnections
+    if fire or getConnections then
+        local candidates = {}
+        for _, eventName in ipairs(GuiUtil.events) do
+            local okSignal, signal = pcall(function()
+                return button[eventName]
+            end)
+            if okSignal and signal then
+                if getConnections then
+                    local ok, list = pcall(getConnections, signal)
+                    if ok and type(list) == "table" and #list > 0 then
+                        candidates[#candidates + 1] = {signal = signal, list = list}
+                    end
+                else
+                    candidates[#candidates + 1] = {signal = signal}
+                    break
+                end
             end
         end
+        for _, candidate in ipairs(candidates) do
+            if fire then
+                if pcall(fire, candidate.signal) then
+                    return true
+                end
+            elseif candidate.list then
+                local fired = false
+                for _, connection in ipairs(candidate.list) do
+                    if pcall(function()
+                        connection:Fire()
+                    end) then
+                        fired = true
+                    end
+                end
+                if fired then
+                    return true
+                end
+            end
+        end
+    end
+    local click = Exec.mouse1click
+    if click then
+        local x, y = GuiUtil.clickPoint(button)
+        if Exec.mousemoveabs then
+            pcall(Exec.mousemoveabs, x, y)
+            return pcall(click) == true
+        end
+        return pcall(click, x, y) == true
     end
     return false
 end
 
-local function autoGeneratorGradientColorAt(position)
-    local gradient = autoGeneratorGradient
-    if gradient and gradient.Parent then
-        -- Posisi warna sebenarnya pada bar: arah gradient (Rotation) dan
-        -- pergeseran (Offset) dihitung penuh, bukan hanya 0/180 derajat.
-        local angle = math.rad(gradient.Rotation)
-        local offset = gradient.Offset
-        local t = 0.5 + (position - 0.5 - offset.X) * math.cos(angle)
-            + (0 - offset.Y) * math.sin(angle)
-        return autoGeneratorSampleSequence(gradient.Color, t)
-    end
-    return nil
-end
+local Names = {}
 
--- Klik hanya boleh jika bar pelangi asli terkunci (punya UIGradient pelangi).
--- Bar cadangan tanpa gradient tidak pernah dipakai untuk klik, supaya tidak
--- salah klik saat warna sebenarnya merah.
-local function autoGeneratorRainbowReady()
-    return autoGeneratorBarIsRainbow
-        and autoGeneratorGradient ~= nil
-        and autoGeneratorGradient.Parent ~= nil
-end
-
-local function autoGeneratorLeadTime()
-    local ping = 0
-    pcall(function()
-        ping = LocalPlayer:GetNetworkPing() or 0
-    end)
-    return math.clamp(
-        AUTO_GENERATOR_CONFIG.LEAD_TIME + ping * AUTO_GENERATOR_CONFIG.LEAD_PING_FACTOR,
-        0.02,
-        AUTO_GENERATOR_CONFIG.MAX_LEAD
-    )
-end
-
-local autoGeneratorDebugKey = nil
-local function autoGeneratorDebugReport()
-    local bar, cursor, gradient = autoGeneratorBar, autoGeneratorCursor, autoGeneratorGradient
-    if not bar or not cursor then return end
-    local key = tostring(bar) .. "|" .. tostring(cursor)
-    if key == autoGeneratorDebugKey then return end
-    autoGeneratorDebugKey = key
-    pcall(function()
-        local points = {}
-        if gradient then
-            for _, k in ipairs(gradient.Color.Keypoints) do
-                points[#points + 1] = string.format(
-                    "%.2f=%d,%d,%d", k.Time,
-                    math.floor(k.Value.R * 255), math.floor(k.Value.G * 255), math.floor(k.Value.B * 255)
-                )
-            end
-        end
-        print("[Suki Hub] bar: " .. bar:GetFullName())
-        print("[Suki Hub] marker: " .. cursor:GetFullName() .. " (" .. cursor.ClassName .. ")")
-        if gradient then
-            print(string.format(
-                "[Suki Hub] gradient rot=%.0f offset=%.2f,%.2f keys: %s",
-                gradient.Rotation, gradient.Offset.X, gradient.Offset.Y, table.concat(points, " ")
-            ))
-        end
-    end)
-end
-
-local function autoGeneratorGreenAt(position)
-    local color = autoGeneratorGradientColorAt(position)
-    if color then
-        -- Merah tidak pernah dianggap hijau, jadi tidak pernah diklik.
-        if autoGeneratorIsRed(color) then
-            return false
-        end
-        return autoGeneratorIsGreen(color)
-    end
-    return autoGeneratorGreenZoneAt(position)
-end
-
-local function resetAutoGeneratorTracking()
-    autoGeneratorBar = nil
-    autoGeneratorGradient = nil
-    autoGeneratorCursor = nil
-    autoGeneratorButtons = nil
-    autoGeneratorNextRescan = 0
-    autoGeneratorNextSnapTry = 0
-    autoGeneratorNextButtonRefresh = 0
-    autoGeneratorVelocity = 0
-    autoGeneratorLastT = nil
-    autoGeneratorLastSampleTime = nil
-    autoGeneratorPrevSnapshot = nil
-    autoGeneratorBarIsRainbow = false
-    autoGeneratorBarScope = nil
-    autoGeneratorGreenZones = nil
-    autoGeneratorNextGreenRefresh = 0
-    autoGeneratorScanDirty = true
-    autoGeneratorStatus = T("waiting_bar")
-    autoGeneratorColorText = "-"
-end
-
--- Deteksi bar instan: semua UIGradient pelangi dicatat (event-based), lalu
--- tiap frame cukup cek daftar kecil ini. Begitu bar tampil, langsung terkunci
--- di frame itu juga tanpa scan seluruh PlayerGui.
-local function autoGeneratorRegisterGradient(gradient)
-    if not gradient or not gradient:IsA("UIGradient") then return end
-    local function evaluate()
-        local ok, isRainbow = pcall(autoGeneratorIsRainbow, gradient.Color)
-        if ok and isRainbow then
-            autoGeneratorRainbowGradients[gradient] = true
-        else
-            autoGeneratorRainbowGradients[gradient] = nil
-        end
-    end
-    evaluate()
-    pcall(function()
-        gradient:GetPropertyChangedSignal("Color"):Connect(evaluate)
-    end)
-end
-
-local function autoGeneratorFastFindBar()
-    local best, bestGradient, bestWidth = nil, nil, 0
-    for gradient in pairs(autoGeneratorRainbowGradients) do
-        local object = gradient.Parent
-        if not object then
-            autoGeneratorRainbowGradients[gradient] = nil
-        elseif object:IsA("GuiObject") and autoGeneratorChainVisible(object) then
-            local size = object.AbsoluteSize
-            if size.X >= 120 and size.X >= size.Y * 6
-                and autoGeneratorNearScreen(object) and size.X > bestWidth then
-                best, bestGradient, bestWidth = object, gradient, size.X
-            end
-        end
-    end
-    return best, bestGradient
-end
-
-local function updateAutoPerfectGenerator(now)
-    if not autoGeneratorEnabled then return end
-    if autoGeneratorBar and not autoGeneratorChainVisible(autoGeneratorBar) then
-        resetAutoGeneratorTracking()
-    end
-
-    -- Jalur cepat: bar pelangi terdeteksi langsung begitu muncul.
-    if not autoGeneratorBar or not autoGeneratorBarIsRainbow then
-        local fastBar, fastGradient = autoGeneratorFastFindBar()
-        if fastBar then
-            if fastBar ~= autoGeneratorBar then
-                autoGeneratorBar = fastBar
-                autoGeneratorCursor = nil
-                autoGeneratorPrevSnapshot = nil
-                autoGeneratorLastT = nil
-                autoGeneratorLastSampleTime = nil
-                autoGeneratorVelocity = 0
-                autoGeneratorGreenZones = nil
-                autoGeneratorButtons = nil
-            end
-            autoGeneratorBarIsRainbow = true
-            autoGeneratorGradient = fastGradient
-            autoGeneratorBarScope = fastBar:FindFirstAncestorOfClass("ScreenGui") or fastBar.Parent
-            autoGeneratorScanDirty = false
-            autoGeneratorNextRescan = now + 0.5
-            if not autoGeneratorButtons or #autoGeneratorButtons == 0 then
-                autoGeneratorButtons = autoGeneratorFindButtons(autoGeneratorBarScope)
-                if #autoGeneratorButtons == 0 and fastBar:IsA("GuiButton") then
-                    autoGeneratorButtons = {fastBar}
-                end
-            end
-            autoGeneratorNextButtonRefresh = now + AUTO_GENERATOR_CONFIG.BUTTON_REFRESH_SECONDS
-        end
-    end
-
-    local barWorking = autoGeneratorBar and autoGeneratorBar.Parent
-        and autoGeneratorCursor and autoGeneratorCursor.Parent
-    local needScan = false
-    if not autoGeneratorBar then
-        -- No bar yet: scan instantly when a gui opens, otherwise poll fast.
-        needScan = autoGeneratorScanDirty or now >= autoGeneratorNextRescan
-    elseif barWorking and autoGeneratorBarIsRainbow then
-        -- Real rainbow bar locked with its marker: never rescan mid-minigame.
-        needScan = false
-    elseif barWorking then
-        -- Fallback bar only: keep checking for the real rainbow bar.
-        needScan = autoGeneratorScanDirty or now >= autoGeneratorNextRescan
-    else
-        -- Bar found, marker not yet: marker search below runs every frame,
-        -- a full rescan is only a safety check.
-        needScan = now >= autoGeneratorNextRescan
-    end
-
-    if needScan then
-        autoGeneratorScanDirty = false
-        local newBar, foundButtons, isRainbow = autoGeneratorScanGui()
-        if not newBar then
-            autoGeneratorNextRescan = now + AUTO_GENERATOR_CONFIG.RESCAN_SECONDS
-            autoGeneratorBar = nil
-            autoGeneratorGradient = nil
-            autoGeneratorCursor = nil
-            autoGeneratorButtons = nil
-            autoGeneratorPrevSnapshot = nil
-            autoGeneratorBarIsRainbow = false
-            autoGeneratorBarScope = nil
-            autoGeneratorGreenZones = nil
-        else
-            if newBar ~= autoGeneratorBar then
-                autoGeneratorBar = newBar
-                autoGeneratorCursor = nil
-                autoGeneratorPrevSnapshot = nil
-                autoGeneratorLastT = nil
-                autoGeneratorLastSampleTime = nil
-                autoGeneratorVelocity = 0
-                autoGeneratorGreenZones = nil
-            end
-            autoGeneratorBarIsRainbow = isRainbow
-            autoGeneratorBarScope = newBar:FindFirstAncestorOfClass("ScreenGui") or newBar.Parent
-            if not (isRainbow and autoGeneratorGradient and autoGeneratorGradient.Parent == newBar) then
-                autoGeneratorGradient = newBar:FindFirstChildOfClass("UIGradient")
-            end
-            if foundButtons and #foundButtons > 0 then
-                autoGeneratorButtons = foundButtons
-            elseif not autoGeneratorButtons or #autoGeneratorButtons == 0 then
-                autoGeneratorButtons = foundButtons
-            end
-            if newBar:IsA("GuiButton")
-                and (not autoGeneratorButtons or #autoGeneratorButtons == 0) then
-                autoGeneratorButtons = {newBar}
-            end
-            autoGeneratorNextRescan = now + (isRainbow and 0.5 or AUTO_GENERATOR_CONFIG.FALLBACK_RESCAN_SECONDS)
-            autoGeneratorNextButtonRefresh = now + AUTO_GENERATOR_CONFIG.BUTTON_REFRESH_SECONDS
-        end
-    elseif autoGeneratorBar and now >= autoGeneratorNextButtonRefresh then
-        autoGeneratorNextButtonRefresh = now + AUTO_GENERATOR_CONFIG.BUTTON_REFRESH_SECONDS
-        if not autoGeneratorButtons or #autoGeneratorButtons == 0
-            or not autoGeneratorChainVisible(autoGeneratorButtons[1]) then
-            autoGeneratorButtons = autoGeneratorFindButtons(autoGeneratorBarScope)
-        end
-    end
-
-    if autoGeneratorBar and not autoGeneratorGradient then
-        autoGeneratorGradient = autoGeneratorBar:FindFirstChildOfClass("UIGradient")
-        if autoGeneratorGradient and autoGeneratorIsRainbow(autoGeneratorGradient.Color) then
-            autoGeneratorBarIsRainbow = true
-        end
-    end
-    if autoGeneratorBar and not autoGeneratorGradient
-        and (not autoGeneratorGreenZones or #autoGeneratorGreenZones == 0)
-        and now >= autoGeneratorNextGreenRefresh then
-        autoGeneratorRefreshGreenZones()
-        autoGeneratorNextGreenRefresh = now + 0.1
-    end
-
-    local position = nil
-    local greenNow = false
-    local shownColor = nil
-    if autoGeneratorBar and autoGeneratorBar.Parent then
-        if not autoGeneratorCursor or not autoGeneratorCursor.Parent then
-            local scope = autoGeneratorBar.Parent
-            if scope and scope.Parent and not scope:IsA("LayerCollector")
-                and (scope.Parent:IsA("GuiObject") or scope.Parent:IsA("LayerCollector")) then
-                scope = scope.Parent
-            end
-            if scope then
-                local currentSnapshot = autoGeneratorSnapshot(scope, autoGeneratorBar)
-                local candidate = nil
-                if AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE ~= "" then
-                    candidate = autoGeneratorBar:FindFirstChild(
-                        AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true
-                    ) or (autoGeneratorBarScope and autoGeneratorBarScope:FindFirstChild(
-                        AUTO_GENERATOR_CONFIG.MARKER_OVERRIDE, true
-                    ))
-                end
-                if not candidate and autoGeneratorLearnedMarker then
-                    for object in pairs(currentSnapshot) do
-                        if object.Name == autoGeneratorLearnedMarker.Name
-                            and object.ClassName == autoGeneratorLearnedMarker.Class then
-                            candidate = object
-                            break
-                        end
-                    end
-                end
-                if not candidate then
-                    candidate = autoGeneratorFindCursorByName(currentSnapshot)
-                end
-                if not candidate and autoGeneratorPrevSnapshot then
-                    candidate = autoGeneratorFindCursorFromMotion(
-                        autoGeneratorBar,
-                        currentSnapshot,
-                        autoGeneratorPrevSnapshot
-                    )
-                end
-                if candidate then
-                    autoGeneratorCursor = candidate
-                    autoGeneratorLearnedMarker = {Name = candidate.Name, Class = candidate.ClassName}
-                    autoGeneratorPrevSnapshot = nil
-                    autoGeneratorGreenZones = nil
-                    autoGeneratorNextGreenRefresh = 0
-                else
-                    autoGeneratorPrevSnapshot = currentSnapshot
-                end
-            end
-        end
-        if autoGeneratorCursor and autoGeneratorCursor.Parent then
-            local okPosition, cursorValue = pcall(
-                autoGeneratorCursorPosition,
-                autoGeneratorBar,
-                autoGeneratorCursor
-            )
-            if okPosition and cursorValue then
-                position = cursorValue
-                if autoGeneratorLastT and autoGeneratorLastSampleTime
-                    and now > autoGeneratorLastSampleTime then
-                    local deltaTime = now - autoGeneratorLastSampleTime
-                    if deltaTime > 0 then
-                        autoGeneratorVelocity = autoGeneratorVelocity * 0.5
-                            + ((position - autoGeneratorLastT) / deltaTime) * 0.5
-                    end
-                end
-                autoGeneratorLastT = position
-                autoGeneratorLastSampleTime = now
-                local predicted = math.clamp(
-                    position + autoGeneratorVelocity * autoGeneratorLeadTime(),
-                    0,
-                    1
-                )
-                local margin = AUTO_GENERATOR_CONFIG.EDGE_MARGIN
-                -- Hijau harus terpenuhi di posisi sekarang, posisi prediksi, dan
-                -- sedikit di kiri/kanan prediksi (menghindari klik di tepi merah).
-                greenNow = autoGeneratorRainbowReady()
-                    and autoGeneratorGreenAt(position)
-                    and autoGeneratorGreenAt(predicted)
-                    and autoGeneratorGreenAt(math.clamp(predicted - margin, 0, 1))
-                    and autoGeneratorGreenAt(math.clamp(predicted + margin, 0, 1))
-                autoGeneratorDebugReport()
-                if autoGeneratorGradient then
-                    local okColor, sampledColor = pcall(
-                        autoGeneratorSampleSequence,
-                        autoGeneratorGradient.Color,
-                        position
-                    )
-                    if okColor and sampledColor then
-                        shownColor = autoGeneratorColorName(sampledColor)
-                            .. "  t=" .. string.format("%.2f", position)
-                    end
-                else
-                    shownColor = (greenNow and T("color_green") or T("not_yet"))
-                        .. "  t=" .. string.format("%.2f", position)
-                end
-                if greenNow and AUTO_GENERATOR_CONFIG.AUTO_HIT
-                    and (now - autoGeneratorLastFire) > AUTO_GENERATOR_CONFIG.HIT_COOLDOWN then
-                    if not autoGeneratorButtons or #autoGeneratorButtons == 0 then
-                        autoGeneratorButtons = autoGeneratorFindButtons(autoGeneratorBarScope)
-                    end
-                    if autoGeneratorButtons and #autoGeneratorButtons > 0 then
-                        autoGeneratorLastFire = now
-                        if autoGeneratorPress(autoGeneratorButtons[1]) then
-                            autoGeneratorHits = autoGeneratorHits + 1
-                        else
-                            autoGeneratorButtons = autoGeneratorFindButtons(autoGeneratorBarScope)
-                        end
-                    end
-                end
-            else
-                autoGeneratorCursor = nil
-                autoGeneratorLastT = nil
-                autoGeneratorVelocity = 0
-            end
-        else
-            autoGeneratorLastT = nil
-            autoGeneratorVelocity = 0
-        end
-    else
-        shownColor = nil
-    end
-    if not autoGeneratorBar then
-        autoGeneratorStatus = T("bar_not_found")
-        autoGeneratorStatusColor = Color3.fromRGB(255, 150, 110)
-    elseif not autoGeneratorCursor or not autoGeneratorCursor.Parent then
-        autoGeneratorStatus = T("searching_marker")
-        autoGeneratorStatusColor = Color3.fromRGB(255, 210, 120)
-    else
-        autoGeneratorStatus = T("bar_detected", autoGeneratorHits)
-        autoGeneratorStatusColor = Color3.fromRGB(150, 230, 170)
-    end
-    autoGeneratorColorText = shownColor or "-"
-end
-
-local function setAutoGeneratorEnabled(enabled)
-    autoGeneratorEnabled = enabled
-    State.AutoGenerator = enabled
-    AUTO_GENERATOR_CONFIG.AUTO_HIT = enabled
-    saveConfig()
-    if enabled then
-        resetAutoGeneratorTracking()
-    else
-        autoGeneratorStatus = T("auto_gen_off_status")
-        autoGeneratorStatusColor = Color3.fromRGB(220, 150, 150)
-        autoGeneratorColorText = "-"
-    end
-end
-
-if isSurvivalPlace then
-    local function autoGeneratorMarkDirty()
-        autoGeneratorScanDirty = true
-    end
-    local function autoGeneratorWatchGui(gui)
-        if autoGeneratorWatchedGuis[gui] then return end
-        autoGeneratorWatchedGuis[gui] = true
-        pcall(function()
-            gui:GetPropertyChangedSignal("Enabled"):Connect(autoGeneratorMarkDirty)
-        end)
-    end
-    for _, child in ipairs(PlayerGui:GetChildren()) do
-        if child:IsA("LayerCollector") then
-            autoGeneratorWatchGui(child)
-        end
-    end
-    for _, existing in ipairs(PlayerGui:GetDescendants()) do
-        if existing:IsA("UIGradient") then
-            autoGeneratorRegisterGradient(existing)
-        end
-    end
-    PlayerGui.ChildAdded:Connect(function(child)
-        if child:IsA("LayerCollector") then
-            autoGeneratorWatchGui(child)
-            autoGeneratorMarkDirty()
-        end
-    end)
-    PlayerGui.DescendantAdded:Connect(function(desc)
-        if desc:IsA("LayerCollector") then
-            autoGeneratorWatchGui(desc)
-            autoGeneratorMarkDirty()
-        elseif desc:IsA("UIGradient") then
-            autoGeneratorRegisterGradient(desc)
-        end
-    end)
-end
-
-local runAutoGeneratorSafe
-do
-    local MIN_HITS = 4
-    local STALE_SECONDS = 1.5
-    local LOCK_STALL_SECONDS = 3
-    local LOCK_NO_HIT_SECONDS = 4
-    local NO_HIT_RESNAP = 1.0
-    local MAX_ERROR_FRAMES = 30
-    local lastProgressAt = os.clock()
-    local lastHitAt = os.clock()
-    local lastWarnAt = -math.huge
-    local lastBar, lastCursor, lastT = nil, nil, nil
-    local lastHits = 0
-    local hitsAtLock = 0
-    local locked = false
-    local errorFrames = 0
-
-    local function softReset(now)
-        resetAutoGeneratorTracking()
-        autoGeneratorNextSnapTry = now
-        lastProgressAt = now
-        lastHitAt = now
-        lastBar, lastCursor, lastT = nil, nil, nil
-        locked = false
-        errorFrames = 0
-    end
-
-    runAutoGeneratorSafe = function(now)
-        if not autoGeneratorEnabled then
-            lastProgressAt = now
-            lastHitAt = now
-            locked = false
-            errorFrames = 0
-            return
-        end
-
-        local ok, err = pcall(updateAutoPerfectGenerator, now)
-        if not ok then
-            errorFrames = errorFrames + 1
-            if now - lastWarnAt >= 5 then
-                lastWarnAt = now
-                pcall(warn, "[Suki Hub] Auto Perfect Generator error: " .. tostring(err))
-            end
-            if errorFrames >= MAX_ERROR_FRAMES then
-                softReset(now)
-            end
-            return
-        end
-        errorFrames = 0
-
-        local bar = autoGeneratorBar
-        local cursor = autoGeneratorCursor
-        local t = autoGeneratorLastT
-        local hits = autoGeneratorHits
-        local barAlive = bar ~= nil and bar.Parent ~= nil
-
-        if barAlive and bar ~= lastBar then
-            locked = true
-            hitsAtLock = hits
-            lastHitAt = now
-        end
-        if not barAlive then
-            locked = false
-        end
-
-        local moved = (bar ~= lastBar) or (cursor ~= lastCursor)
-            or (t ~= nil and (lastT == nil or math.abs(t - lastT) > 0.0005))
-            or (hits ~= lastHits)
-        if hits ~= lastHits then
-            lastHitAt = now
-        end
-        lastBar, lastCursor, lastT, lastHits = bar, cursor, t, hits
-
-        if moved or not barAlive then
-            lastProgressAt = now
-            if not barAlive then
-                lastHitAt = now
-            end
-        end
-
-        if locked then
-            local enoughHits = (hits - hitsAtLock) >= MIN_HITS
-            local stalled = (now - lastProgressAt) > LOCK_STALL_SECONDS
-            local noHit = (now - lastHitAt) > LOCK_NO_HIT_SECONDS
-            if enoughHits or stalled or noHit then
-                locked = false
-            else
-                return
-            end
-        end
-
-        if not barAlive or moved then
-            return
-        end
-
-        if now - lastProgressAt > STALE_SECONDS then
-            softReset(now)
-            return
-        end
-
-        if cursor and now - lastHitAt > NO_HIT_RESNAP then
-            autoGeneratorCursor = nil
-            autoGeneratorPrevSnapshot = nil
-            autoGeneratorLastT = nil
-            autoGeneratorLastSampleTime = nil
-            autoGeneratorVelocity = 0
-            autoGeneratorNextSnapTry = now + 0.05
-            lastHitAt = now
-        end
-    end
-end
-
-if isSurvivalPlace then
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsA("ProximityPrompt") then
-            pcall(function()
-                desc.HoldDuration = 0
-                desc.RequiresLineOfSight = false
-            end)
-        end
-    end
-    ProximityPromptService.PromptShown:Connect(function(prompt)
-        if not autoActive then return end
-        if not autoTarget or not autoTarget.Parent then return end
-        local oyenPos = getSurvPosition(autoTarget)
-        local promptPos = getPartPosition(prompt.Parent)
-        if oyenPos and promptPos and (promptPos - oyenPos).Magnitude <= CLICK_DISTANCE then
-            handlePrompt(prompt)
-        end
-    end)
-    pcall(function()
-        for _, d in ipairs(Workspace:GetDescendants()) do
-            tryAdd(d)
-        end
-    end)
-    Workspace.DescendantAdded:Connect(function(d)
-        local display, groupKey = resolveTarget(d.Name)
-        if display and (d:IsA("BasePart") or d:IsA("Model")) then
-            task.wait(0.1)
-            pcall(createESP, d, display, groupKey)
-        end
-    end)
-    Workspace.DescendantRemoving:Connect(function(d)
-        if espData[d] then removeESP(d) end
-    end)
-    LocalPlayer.CharacterAdded:Connect(function()
-        isFlying = false
-        cancelAuto()
-        task.wait(2)
-        for _, d in ipairs(Workspace:GetDescendants()) do
-            if not espData[d] then
-                pcall(tryAdd, d)
-            end
-        end
-    end)
-end
-
-local setAutoKeran
-do
-local KERAN_TERMS = {"tap", "keran", "paip", "faucet"}
-local KERAN_CFG = {
-    FlySpeed = 70,
-    MinDur = 0.1,
-    MaxDur = 3.0,
-    Offset = Vector3.new(0, 3, 0),
-    ArriveHold = 0.15,
-    Pause = 0.8,
-    ScanInterval = 3,
-    CdRadius = 0.7,
-    CdMaxActivation = 25,
-    Refire = 3,
-    RefireDelay = 0.15,
+local FUSE_TERMS = {"fuse", "fius", "sekring"}
+local FUSE_BOX_TERMS = {
+    "kotakfius", "kotak fius", "kotak_fius", "kotakfuse", "kotak fuse",
+    "kotaksekring", "kotak sekring", "fusebox", "fuse box", "fuse_box"
 }
-local keranActive = false
-local keranToken = 0
+local KERAN_TERMS = {"tap", "keran", "paip", "faucet"}
 
-local function keranNameMatches(text)
+function Names.resolveTarget(name)
+    if name == "Semak" or string.match(name, "^Semak_%d+$") then
+        return T("target_semak"), "semak"
+    end
+    if string.sub(name, 1, 6) == "Genset" then
+        return T("target_generator"), "generator"
+    end
+    if name == "Oyen" then
+        return T("target_oyen"), "oyen"
+    end
+    return nil, nil
+end
+
+function Names.hasTargetAncestor(inst)
+    local node = inst.Parent
+    while node and node ~= Workspace and node ~= game do
+        if Names.resolveTarget(node.Name) then
+            return true
+        end
+        node = node.Parent
+    end
+    return false
+end
+
+function Names.contains(text, terms)
     if type(text) ~= "string" or text == "" then
         return false
     end
     local lower = string.lower(text)
-    for _, term in ipairs(KERAN_TERMS) do
+    for _, term in ipairs(terms) do
         if string.find(lower, term, 1, true) then
             return true
         end
@@ -1894,23 +790,37 @@ local function keranNameMatches(text)
     return false
 end
 
-local function keranPromptMatches(prompt)
-    if not prompt or not prompt:IsA("ProximityPrompt") then
+function Names.isBoxName(text)
+    return Names.contains(text, FUSE_BOX_TERMS)
+end
+
+function Names.isFuseName(text)
+    if type(text) ~= "string" or text == "" then
         return false
     end
-    if keranNameMatches(prompt.Name) then
+    local lower = string.lower(text)
+    if string.find(lower, "kotak", 1, true) or string.find(lower, "box", 1, true) then
+        return false
+    end
+    return Names.contains(text, FUSE_TERMS)
+end
+
+function Names.insideBoxOrCharacter(inst)
+    local character = LocalPlayer.Character
+    if character and inst:IsDescendantOf(character) then
         return true
     end
-    if prompt.Parent and keranNameMatches(prompt.Parent.Name) then
-        return true
-    end
-    if keranNameMatches(prompt.ActionText) or keranNameMatches(prompt.ObjectText) then
-        return true
+    local node = inst
+    while node and node ~= Workspace and node ~= game do
+        if Names.isBoxName(node.Name) then
+            return true
+        end
+        node = node.Parent
     end
     return false
 end
 
-local function keranGetPromptPart(prompt)
+function Names.promptPart(prompt)
     local node = prompt.Parent
     while node and node ~= Workspace do
         if node:IsA("BasePart") then
@@ -1925,926 +835,357 @@ local function keranGetPromptPart(prompt)
     return nil
 end
 
-local function keranGetScope(part)
-    if not part or not part.Parent then
-        return Workspace
-    end
-    if part.Parent ~= Workspace then
-        return part.Parent
-    end
-    return Workspace
-end
-
-local function keranTriggerCD(cd)
-    if not cd or not cd:IsA("ClickDetector") then
+function Names.keranPrompt(prompt)
+    if not prompt:IsA("ProximityPrompt") then
         return false
     end
-    local fired = false
-    pcall(function()
-        cd.MaxActivationDistance = math.max(cd.MaxActivationDistance, KERAN_CFG.CdMaxActivation)
-        if type(fireclickdetector) == "function" then
-            fireclickdetector(cd)
-            fired = true
-        end
-    end)
-    return fired
-end
-
-local function keranClickNear(anchorPos, scope)
-    if not anchorPos then
-        return
-    end
-    local clicked = {}
-    local containers = {}
-    if scope and scope.Parent then
-        table.insert(containers, scope)
-    end
-    if not table.find(containers, Workspace) then
-        table.insert(containers, Workspace)
-    end
-    for _, container in ipairs(containers) do
-        local ok, descendants = pcall(function()
-            return container:GetDescendants()
-        end)
-        if ok and descendants then
-            for _, desc in ipairs(descendants) do
-                if desc:IsA("ClickDetector") and not clicked[desc] then
-                    local cdPos = getPartPosition(desc.Parent)
-                    if not cdPos or (cdPos - anchorPos).Magnitude <= KERAN_CFG.CdRadius then
-                        clicked[desc] = true
-                        keranTriggerCD(desc)
-                    end
-                end
-            end
-        end
-    end
-end
-
-local function keranScanTargets()
-    local hrp = getRoot()
-    local origin = hrp and hrp.Position or Vector3.zero
-    local targets = {}
-    local seen = {}
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("ProximityPrompt") and not seen[obj] and keranPromptMatches(obj) then
-            local part = keranGetPromptPart(obj)
-            if part and part.Parent then
-                seen[obj] = true
-                table.insert(targets, {
-                    obj = obj,
-                    part = part,
-                    dist = (part.Position - origin).Magnitude
-                })
-            end
-        end
-    end
-    table.sort(targets, function(a, b)
-        return a.dist < b.dist
-    end)
-    return targets
-end
-
-local function keranAlive(myToken)
-    return keranActive and keranToken == myToken
-end
-
-local function keranFire(t, myToken)
-    if not t or not t.part or not t.part.Parent then
-        return
-    end
-    local anchorPos = t.part.Position
-    local scope = keranGetScope(t.part)
-    for i = 1, KERAN_CFG.Refire do
-        if not keranAlive(myToken) then
-            break
-        end
-        keranClickNear(anchorPos, scope)
-        if t.obj and t.obj.Parent and t.obj:IsA("ProximityPrompt") then
-            handlePrompt(t.obj)
-        end
-        if i < KERAN_CFG.Refire then
-            task.wait(KERAN_CFG.RefireDelay)
-        end
-    end
-end
-
-local function keranFlyTo(t, myToken)
-    local hrp = getRoot()
-    if not hrp or not t or not t.part or not t.part.Parent then
-        return false
-    end
-    local goalPos = t.part.Position + KERAN_CFG.Offset
-    local dist = (hrp.Position - goalPos).Magnitude
-    local duration = math.clamp(dist / KERAN_CFG.FlySpeed, KERAN_CFG.MinDur, KERAN_CFG.MaxDur)
-    hrp.Anchored = true
-    local tw = TweenService:Create(
-        hrp,
-        TweenInfo.new(duration, Enum.EasingStyle.Linear),
-        {CFrame = CFrame.new(goalPos)}
-    )
-    tw:Play()
-    while tw.PlaybackState == Enum.PlaybackState.Playing do
-        if not keranAlive(myToken) or not t.part.Parent then
-            tw:Cancel()
-            hrp.Anchored = false
-            return false
-        end
-        RunService.Heartbeat:Wait()
-    end
-    if not keranAlive(myToken) then
-        hrp.Anchored = false
-        return false
-    end
-    hrp.CFrame = CFrame.new(goalPos)
-    hrp.AssemblyLinearVelocity = Vector3.zero
-    hrp.Anchored = false
-    return true
-end
-
-local function runKeran(myToken)
-    while keranAlive(myToken) do
-        local targets = keranScanTargets()
-        if #targets == 0 then
-            local deadline = os.clock() + KERAN_CFG.ScanInterval
-            while keranAlive(myToken) and os.clock() < deadline do
-                RunService.Heartbeat:Wait()
-            end
-        else
-            for _, t in ipairs(targets) do
-                if not keranAlive(myToken) then
-                    break
-                end
-                if t.part and t.part.Parent then
-                    local arrived = keranFlyTo(t, myToken)
-                    if arrived and keranAlive(myToken) then
-                        task.wait(KERAN_CFG.ArriveHold)
-                        keranFire(t, myToken)
-                        task.wait(KERAN_CFG.Pause)
-                    end
-                end
-            end
-        end
-        RunService.Heartbeat:Wait()
-    end
-    local hrp = getRoot()
-    if hrp and not isFlying then
-        hrp.Anchored = false
-    end
-end
-
-function setAutoKeran(enabled)
-    keranActive = enabled
-    keranToken = keranToken + 1
-    State.AutoKeran = enabled
-    saveConfig()
-    if enabled then
-        task.spawn(runKeran, keranToken)
-    else
-        local hrp = getRoot()
-        if hrp and not isFlying then
-            hrp.Anchored = false
-        end
-    end
-end
-end
-
-local setAutoSekring
-do
-local FUSE_TERMS = {"fuse", "fius", "sekring"}
-local FUSE_BOX_TERMS = {
-    "kotakfius", "kotak fius", "kotak_fius", "kotakfuse", "kotak fuse",
-    "kotaksekring", "kotak sekring", "fusebox", "fuse box", "fuse_box"
-}
-local FUSE_CFG = {
-    FlySpeed = 120,
-    MinDur = 0.1,
-    MaxDur = 3.0,
-    Offset = Vector3.new(0, 3, 0),
-    ArriveHold = 0.05,
-    ScanInterval = 0.5,
-    CdRadius = 0.7,
-    CdMaxActivation = 25,
-    TakeTimeout = 3,
-    RefireDelay = 0.15,
-    SkipSeconds = 8,
-    BoxOffset = Vector3.new(0, 2, 0),
-    BoxClickRadius = 0.5,
-    BoxRefire = 3,
-    AfterDeliverPause = 1,
-}
-local sekringActive = false
-local sekringToken = 0
-
-local function fuseNameMatches(text, terms)
-    if type(text) ~= "string" or text == "" then
-        return false
-    end
-    local lower = string.lower(text)
-    for _, term in ipairs(terms) do
-        if string.find(lower, term, 1, true) then
-            return true
-        end
-    end
-    return false
-end
-
-local function fuseIsBoxName(text)
-    return fuseNameMatches(text, FUSE_BOX_TERMS)
-end
-
-local function fuseIsFuseName(text)
-    if type(text) ~= "string" or text == "" then
-        return false
-    end
-    local lower = string.lower(text)
-    if string.find(lower, "kotak", 1, true) or string.find(lower, "box", 1, true) then
-        return false
-    end
-    return fuseNameMatches(text, FUSE_TERMS)
-end
-
-local function fuseIsInsideBoxOrCharacter(inst)
-    local character = LocalPlayer.Character
-    if character and inst:IsDescendantOf(character) then
+    if Names.contains(prompt.Name, KERAN_TERMS) then
         return true
     end
-    local node = inst
-    while node and node ~= Workspace and node ~= game do
-        if fuseIsBoxName(node.Name) then
-            return true
-        end
-        node = node.Parent
+    if prompt.Parent and Names.contains(prompt.Parent.Name, KERAN_TERMS) then
+        return true
     end
-    return false
+    return Names.contains(prompt.ActionText, KERAN_TERMS) or Names.contains(prompt.ObjectText, KERAN_TERMS)
 end
 
-local function fuseGetPart(inst)
-    local node = inst.Parent
-    while node and node ~= Workspace do
-        if node:IsA("BasePart") then
-            return node
-        end
-        node = node.Parent
-    end
-    local parent = inst.Parent
-    if parent and parent:IsA("Model") then
-        return parent:FindFirstChildWhichIsA("BasePart", true)
-    end
-    return nil
-end
-
-local function fusePromptMatches(prompt)
-    if not prompt:IsA("ProximityPrompt") or fuseIsInsideBoxOrCharacter(prompt) then
+function Names.fusePrompt(prompt)
+    if not prompt:IsA("ProximityPrompt") or Names.insideBoxOrCharacter(prompt) then
         return false
     end
-    if fuseIsFuseName(prompt.Name) then
+    if Names.isFuseName(prompt.Name) then
         return true
     end
     local parent = prompt.Parent
-    if parent and fuseIsFuseName(parent.Name) then
+    if parent and Names.isFuseName(parent.Name) then
         return true
     end
-    if parent and parent.Parent and parent.Parent ~= Workspace
-        and fuseIsFuseName(parent.Parent.Name) then
+    if parent and parent.Parent and parent.Parent ~= Workspace and Names.isFuseName(parent.Parent.Name) then
         return true
     end
-    return fuseIsFuseName(prompt.ActionText) or fuseIsFuseName(prompt.ObjectText)
+    return Names.isFuseName(prompt.ActionText) or Names.isFuseName(prompt.ObjectText)
 end
 
-local function fuseClickDetectorMatches(cd)
-    if not cd:IsA("ClickDetector") or fuseIsInsideBoxOrCharacter(cd) then
+function Names.fuseClick(detector)
+    if not detector:IsA("ClickDetector") or Names.insideBoxOrCharacter(detector) then
         return false
     end
-    local parent = cd.Parent
-    if parent and fuseIsFuseName(parent.Name) then
+    local parent = detector.Parent
+    if parent and Names.isFuseName(parent.Name) then
         return true
     end
-    if parent and parent.Parent and parent.Parent ~= Workspace
-        and fuseIsFuseName(parent.Parent.Name) then
+    if parent and parent.Parent and parent.Parent ~= Workspace and Names.isFuseName(parent.Parent.Name) then
         return true
     end
     return false
 end
 
-local function fuseAlive(myToken)
-    return sekringActive and sekringToken == myToken
-end
-
-local function fuseWait(seconds, myToken)
-    local deadline = os.clock() + seconds
-    while fuseAlive(myToken) and os.clock() < deadline do
-        RunService.Heartbeat:Wait()
+local function getAnchor(inst)
+    if inst:IsA("BasePart") then
+        return inst
     end
-end
-
-local function fuseHolding()
-    local function check(container)
-        if not container then
-            return false
-        end
-        for _, child in ipairs(container:GetChildren()) do
-            if fuseIsFuseName(child.Name) then
-                return true
-            end
-        end
-        return false
-    end
-    return check(LocalPlayer.Character) or check(LocalPlayer:FindFirstChildOfClass("Backpack"))
-end
-
-local function fuseTriggerCD(cd, maxActivation)
-    if not cd or not cd:IsA("ClickDetector") then
-        return false
-    end
-    local fired = false
-    pcall(function()
-        cd.MaxActivationDistance = math.max(cd.MaxActivationDistance, maxActivation)
-        if type(fireclickdetector) == "function" then
-            fireclickdetector(cd)
-            fired = true
-        end
-    end)
-    return fired
-end
-
--- Seluruh map dipantau: setiap prompt/ClickDetector sekring yang ada di map
--- (atau baru muncul) langsung dicatat, jadi tidak perlu scan ulang saat mencari.
-local fuseCache = {}
-local fuseWatching = false
-
-local function fuseRegister(obj)
-    if not obj or not obj.Parent then
-        return
-    end
-    if obj:IsA("ProximityPrompt") then
-        if fusePromptMatches(obj) then
-            fuseCache[obj] = true
-        end
-    elseif obj:IsA("ClickDetector") then
-        if fuseClickDetectorMatches(obj) then
-            fuseCache[obj] = true
-        end
-    end
-end
-
-local function fuseFullScan()
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
-            fuseRegister(obj)
-        end
-    end
-end
-
-local function fuseEnsureWatch()
-    if fuseWatching then
-        return
-    end
-    fuseWatching = true
-    Workspace.DescendantAdded:Connect(function(obj)
-        if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
-            task.defer(fuseRegister, obj)
-        end
-    end)
-    Workspace.DescendantRemoving:Connect(function(obj)
-        fuseCache[obj] = nil
-    end)
-end
-
-local function fuseScanTargets(skipUntil)
-    local hrp = getRoot()
-    local origin = hrp and hrp.Position or Vector3.zero
-    local now = os.clock()
-    local targets = {}
-    local seen = {}
-    for obj in pairs(fuseCache) do
-        local valid = obj.Parent ~= nil
-            and ((obj:IsA("ProximityPrompt") and fusePromptMatches(obj))
-                or (obj:IsA("ClickDetector") and fuseClickDetectorMatches(obj)))
-        if not valid then
-            fuseCache[obj] = nil
-        else
-            local part = fuseGetPart(obj)
-            if part and part.Parent and not seen[part]
-                and not (skipUntil[part] and skipUntil[part] > now) then
-                seen[part] = true
-                table.insert(targets, {
-                    obj = obj,
-                    part = part,
-                    dist = (part.Position - origin).Magnitude
-                })
-            end
-        end
-    end
-    table.sort(targets, function(a, b)
-        return a.dist < b.dist
-    end)
-    return targets
-end
-
-local function fuseTaken(t)
-    if fuseHolding() then
-        return true
-    end
-    if not t.part.Parent or not t.part:IsDescendantOf(Workspace) then
-        return true
-    end
-    if not t.obj.Parent then
-        return true
-    end
-    if t.obj:IsA("ProximityPrompt") and not t.obj.Enabled then
-        return true
-    end
-    return false
-end
-
-local function fuseFireAtTarget(t)
-    local anchorPos = t.part.Position
-    local scope = t.part.Parent
-    local clicked = {}
-    if scope and scope ~= Workspace and fuseIsFuseName(scope.Name) then
-        for _, desc in ipairs(scope:GetDescendants()) do
-            if desc:IsA("ClickDetector") then
-                clicked[desc] = true
-                fuseTriggerCD(desc, FUSE_CFG.CdMaxActivation)
-            elseif desc:IsA("ProximityPrompt") then
-                handlePrompt(desc)
-            end
-        end
-    end
-    if t.obj:IsA("ClickDetector") and not clicked[t.obj] then
-        clicked[t.obj] = true
-        fuseTriggerCD(t.obj, FUSE_CFG.CdMaxActivation)
-    end
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsA("ClickDetector") and not clicked[desc] then
-            local cdPos = getPartPosition(desc.Parent)
-            if cdPos and (cdPos - anchorPos).Magnitude <= FUSE_CFG.CdRadius then
-                clicked[desc] = true
-                fuseTriggerCD(desc, FUSE_CFG.CdMaxActivation)
-            end
-        end
-    end
-    if t.obj:IsA("ProximityPrompt") and t.obj.Parent then
-        handlePrompt(t.obj)
-    end
-end
-
-local function fuseTake(t, myToken)
-    local deadline = os.clock() + FUSE_CFG.TakeTimeout
-    while fuseAlive(myToken) and os.clock() < deadline do
-        if not t.part.Parent then
-            break
-        end
-        fuseFireAtTarget(t)
-        task.wait(FUSE_CFG.RefireDelay)
-        if fuseTaken(t) then
-            return true
-        end
-    end
-    return fuseTaken(t)
-end
-
-local function fuseFlyTo(t, myToken)
-    local hrp = getRoot()
-    if not hrp or not t or not t.part or not t.part.Parent then
-        return false
-    end
-    local goalPos = t.part.Position + FUSE_CFG.Offset
-    local dist = (hrp.Position - goalPos).Magnitude
-    local duration = math.clamp(dist / FUSE_CFG.FlySpeed, FUSE_CFG.MinDur, FUSE_CFG.MaxDur)
-    hrp.Anchored = true
-    local tw = TweenService:Create(
-        hrp,
-        TweenInfo.new(duration, Enum.EasingStyle.Linear),
-        {CFrame = CFrame.new(goalPos)}
-    )
-    tw:Play()
-    while tw.PlaybackState == Enum.PlaybackState.Playing do
-        if not fuseAlive(myToken) or not t.part.Parent then
-            tw:Cancel()
-            hrp.Anchored = false
-            return false
-        end
-        RunService.Heartbeat:Wait()
-    end
-    if not fuseAlive(myToken) then
-        hrp.Anchored = false
-        return false
-    end
-    hrp.CFrame = CFrame.new(goalPos)
-    hrp.AssemblyLinearVelocity = Vector3.zero
-    hrp.Anchored = false
-    return true
-end
-
-local function fuseFindBox()
-    local hrp = getRoot()
-    local origin = hrp and hrp.Position or Vector3.zero
-    local best, bestDist = nil, math.huge
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if (obj:IsA("Model") or obj:IsA("BasePart")) and fuseIsBoxName(obj.Name) then
-            local parent = obj.Parent
-            local nestedInBox = parent and parent ~= Workspace and fuseIsBoxName(parent.Name)
-            if not nestedInBox then
-                local pos = getSurvPosition(obj) or getPartPosition(obj)
-                if pos then
-                    local d = (pos - origin).Magnitude
-                    if d < bestDist then
-                        best, bestDist = obj, d
-                    end
-                end
-            end
-        end
-    end
-    return best
-end
-
-local function fuseClickBox(box, boxPos, anchorPos)
-    local clicked = {}
-    for _, desc in ipairs(box:GetDescendants()) do
-        if desc:IsA("ClickDetector") then
-            clicked[desc] = true
-            fuseTriggerCD(desc, FUSE_CFG.CdMaxActivation)
-        elseif desc:IsA("ProximityPrompt") then
-            handlePrompt(desc)
-        end
-    end
-    if box:IsA("BasePart") then
-        for _, child in ipairs(box:GetChildren()) do
-            if child:IsA("ClickDetector") and not clicked[child] then
-                clicked[child] = true
-                fuseTriggerCD(child, FUSE_CFG.CdMaxActivation)
-            end
-        end
-    end
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if desc:IsA("ClickDetector") and not clicked[desc] then
-            local cdPos = getPartPosition(desc.Parent)
-            if cdPos then
-                local near = (cdPos - boxPos).Magnitude <= FUSE_CFG.BoxClickRadius
-                    or (anchorPos and (cdPos - anchorPos).Magnitude <= FUSE_CFG.BoxClickRadius)
-                if near then
-                    clicked[desc] = true
-                    fuseTriggerCD(desc, FUSE_CFG.CdMaxActivation)
-                end
-            end
-        end
-    end
-end
-
-local function fuseDeliver(box, myToken)
-    local hrp = getRoot()
-    if not hrp or not box or not box.Parent then
-        return false
-    end
-    local boxPos = getSurvPosition(box) or getPartPosition(box)
-    if not boxPos then
-        return false
-    end
-    local anchorPos = getPartPosition(box)
-    hrp.Anchored = false
-    hrp.CFrame = CFrame.new(boxPos + FUSE_CFG.BoxOffset)
-    hrp.AssemblyLinearVelocity = Vector3.zero
-    for i = 1, FUSE_CFG.BoxRefire do
-        if not fuseAlive(myToken) then
-            break
-        end
-        fuseClickBox(box, boxPos, anchorPos)
-        if i < FUSE_CFG.BoxRefire then
-            task.wait(FUSE_CFG.RefireDelay)
-        end
-    end
-    return true
-end
-
-local function runSekring(myToken)
-    local skipUntil = {}
-    fuseEnsureWatch()
-    fuseFullScan()
-    local nextFullScan = os.clock() + 2
-    while fuseAlive(myToken) do
-        -- Cek ulang seluruh map berkala (menangkap sekring yang namanya berubah).
-        if os.clock() >= nextFullScan then
-            nextFullScan = os.clock() + 2
-            fuseFullScan()
-        end
-        if not getRoot() then
-            fuseWait(0.3, myToken)
-        else
-            local carrying = fuseHolding()
-            if not carrying then
-                local targets = fuseScanTargets(skipUntil)
-                if #targets == 0 then
-                    fuseWait(0.2, myToken)
-                else
-                    local t = targets[1]
-                    local arrived = fuseFlyTo(t, myToken)
-                    if arrived and fuseAlive(myToken) then
-                        task.wait(FUSE_CFG.ArriveHold)
-                        carrying = fuseTake(t, myToken)
-                        if not carrying then
-                            skipUntil[t.part] = os.clock() + FUSE_CFG.SkipSeconds
-                        end
-                    else
-                        skipUntil[t.part] = os.clock() + 2
-                        fuseWait(0.1, myToken)
-                    end
-                end
-            end
-            if carrying and fuseAlive(myToken) then
-                local box = fuseFindBox()
-                if box then
-                    fuseDeliver(box, myToken)
-                    fuseWait(FUSE_CFG.AfterDeliverPause, myToken)
-                else
-                    fuseWait(FUSE_CFG.ScanInterval, myToken)
-                end
-            end
-        end
-        RunService.Heartbeat:Wait()
-    end
-    local hrp = getRoot()
-    if hrp and not isFlying then
-        hrp.Anchored = false
-    end
-end
-
-function setAutoSekring(enabled)
-    sekringActive = enabled
-    sekringToken = sekringToken + 1
-    State.AutoSekring = enabled
-    saveConfig()
-    if enabled then
-        task.spawn(runSekring, sekringToken)
-    else
-        local hrp = getRoot()
-        if hrp and not isFlying then
-            hrp.Anchored = false
-        end
-    end
-end
-end
-
-local Window = Library:Window({
-    Title = "Suki Hub",
-    Subtitle = "Chapter 2",
-    Discord = "discord.gg/5yUeQTSxG",
-    Logo = "rbxassetid://99822358250705"
-})
-
-Window:SetBackgroundImage("rbxassetid://99822358250705", 0.3)
-
-local EspTab = Window:AddTab({
-    Name = "ESP",
-    Icon = "rbxassetid://10723346959"
-})
-
-local EspSection = EspTab:AddSection("ESP", true)
-
-local function addEspToggle(title, stateKey)
-    EspSection:AddToggle({
-        Title = title,
-        Default = State[stateKey],
-        Callback = function(value)
-            State[stateKey] = value
-            saveConfig()
-        end
-    })
-end
-
-addEspToggle(T("esp_opah"), "EspOpah")
-addEspToggle(T("esp_player"), "EspPlayer")
-
-if isSurvivalPlace then
-    local function addSurvivalEspToggle(title, groupKey)
-        EspSection:AddToggle({
-            Title = title,
-            Default = GROUPS[groupKey].enabled,
-            Callback = function(value)
-                GROUPS[groupKey].enabled = value
-                applyToggle()
-            end
-        })
-    end
-    addSurvivalEspToggle(T("esp_semak"), "semak")
-    addSurvivalEspToggle(T("esp_generator"), "generator")
-    addSurvivalEspToggle(T("esp_oyen"), "oyen")
-end
-
-local TeleportTab = Window:AddTab({
-    Name = "Teleport",
-    Icon = "rbxassetid://10734886004"
-})
-
-local TeleportSection = TeleportTab:AddSection("Teleport", true)
-
-TeleportSection:AddButton({
-    Title = T("tp_to_oyen"),
-    Callback = function()
-        flyToOyen()
-    end
-})
-
-local AutoTab = Window:AddTab({
-    Name = "Auto",
-    Icon = "rbxassetid://10709782230"
-})
-
-local AutoSection = AutoTab:AddSection("Auto Features", true)
-
-if isSurvivalPlace then
-    AutoSection:AddButton({
-        Title = T("auto_oyen"),
-        Callback = function()
-            flyToOyen()
-        end
-    })
-    AutoSection:AddToggle({
-        Title = T("auto_perfect_gen"),
-        Default = false,
-        Callback = function(value)
-            setAutoGeneratorEnabled(value)
-        end
-    })
-    AutoSection:AddToggle({
-        Title = T("auto_keran"),
-        Default = false,
-        Callback = function(value)
-            setAutoKeran(value)
-        end
-    })
-    AutoSection:AddToggle({
-        Title = T("auto_sekring"),
-        Default = false,
-        Callback = function(value)
-            setAutoSekring(value)
-        end
-    })
-end
-
-local PlayerTab = Window:AddTab({
-    Name = "Player",
-    Icon = "rbxassetid://10747373176"
-})
-
-local PlayerSection = PlayerTab:AddSection("Player", true)
-
-local SprintConfig
-local SprintOriginalDrain
-
-local function getSprintConfig()
-    if SprintConfig then
-        return SprintConfig
-    end
-    pcall(function()
-        local system = ReplicatedStorage:WaitForChild("SprintSystem", 5)
-        local module = system and system:FindFirstChild("SprintConfig")
-        if module and module:IsA("ModuleScript") then
-            SprintConfig = require(module)
-        end
-    end)
-    return SprintConfig
-end
-
-local function applySprint(enabled)
-    local config = getSprintConfig()
-    if type(config) ~= "table" or config.DrainPerSecond == nil then
-        return
-    end
-    if SprintOriginalDrain == nil then
-        SprintOriginalDrain = config.DrainPerSecond
-    end
-    pcall(function()
-        config.DrainPerSecond = enabled and 0 or SprintOriginalDrain
-    end)
-end
-
-task.spawn(function()
-    applySprint(State.InfiniteSprint)
-end)
-
-local function getHum()
-    local c = LocalPlayer.Character
-    local h = c and c:FindFirstChildOfClass("Humanoid")
-    if h and h.Health > 0 then
-        return h
+    if inst:IsA("Model") then
+        return inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true)
     end
     return nil
 end
 
-PlayerSection:AddToggle({
-    Title = T("infinite_sprint"),
-    Default = State.InfiniteSprint or false,
-    Callback = function(value)
-        State.InfiniteSprint = value
-        saveConfig()
-        applySprint(value)
+local function getTargetPos(inst)
+    if not inst or not inst.Parent then
+        return nil
     end
-})
-
-PlayerSection:AddToggle({
-    Title = T("speed_mod"),
-    Default = State.SpeedModifier,
-    Callback = function(value)
-        State.SpeedModifier = value
-        saveConfig()
-        applySpeedModifier()
+    if inst:IsA("BasePart") then
+        return inst.Position
     end
-})
-
-PlayerSection:AddToggle({
-    Title = T("double_jump"),
-    Default = State.DoubleJump or false,
-    Callback = function(value)
-        State.DoubleJump = value
-        saveConfig()
+    if inst:IsA("Model") then
+        local ok, cframe = pcall(function()
+            return inst:GetBoundingBox()
+        end)
+        if ok and cframe then
+            return cframe.Position
+        end
+        local anchor = getAnchor(inst)
+        return anchor and anchor.Position or nil
     end
-})
+    return nil
+end
 
-UserInputService.JumpRequest:Connect(function()
-    if not State.DoubleJump then return end
-    local hum = getHum()
-    if hum then
-        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+local function getPartPosition(inst)
+    if not inst or not inst.Parent then
+        return nil
     end
-end)
-
-PlayerSection:AddToggle({
-    Title = T("noclip"),
-    Default = State.Noclip or false,
-    Callback = function(value)
-        State.Noclip = value
-        saveConfig()
+    if inst:IsA("BasePart") then
+        return inst.Position
     end
-})
+    if inst:IsA("Attachment") then
+        return inst.WorldPosition
+    end
+    if inst:IsA("Model") then
+        local primary = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true)
+        return primary and primary.Position or nil
+    end
+    return nil
+end
 
-RunService.Stepped:Connect(function()
-    if State.Noclip then
-        local char = LocalPlayer.Character
-        if char then
-            for _, part in ipairs(char:GetDescendants()) do
-                if part:IsA("BasePart") and part.CanCollide then
-                    part.CanCollide = false
-                end
-            end
+local PROMPT_DISTANCE = 12
+local CLICK_DISTANCE = 20
+
+local function triggerPrompt(prompt)
+    if not prompt or not prompt.Parent or not prompt:IsA("ProximityPrompt") or not prompt.Enabled then
+        return false
+    end
+    pcall(function()
+        prompt.HoldDuration = 0
+        prompt.RequiresLineOfSight = false
+        prompt.MaxActivationDistance = math.max(prompt.MaxActivationDistance, PROMPT_DISTANCE)
+    end)
+    local fire = Exec.fireproximityprompt
+    if not fire then
+        return false
+    end
+    return pcall(fire, prompt) == true
+end
+
+local function triggerClick(detector)
+    if not detector or not detector.Parent or not detector:IsA("ClickDetector") then
+        return false
+    end
+    local fire = Exec.fireclickdetector
+    if not fire then
+        return false
+    end
+    pcall(function()
+        detector.MaxActivationDistance = math.max(detector.MaxActivationDistance, CLICK_DISTANCE)
+    end)
+    return pcall(fire, detector) == true
+end
+
+local Move = {owner = nil, anchored = false}
+
+function Move.acquire(name)
+    if Move.owner == nil or Move.owner == name then
+        Move.owner = name
+        return true
+    end
+    return false
+end
+
+function Move.waitAcquire(name, shouldContinue, timeout)
+    local deadline = os.clock() + (timeout or 10)
+    while alive() and shouldContinue() and os.clock() < deadline do
+        if Move.acquire(name) then
+            return true
+        end
+        task.wait(0.1)
+    end
+    return false
+end
+
+function Move.release(name)
+    if Move.owner ~= name then
+        return
+    end
+    Move.owner = nil
+    if Move.anchored then
+        Move.anchored = false
+        local root = getRoot()
+        if root then
+            root.Anchored = false
         end
     end
+end
+
+function Move.forceRelease()
+    Move.owner = nil
+    if Move.anchored then
+        Move.anchored = false
+        local root = getRoot()
+        if root then
+            root.Anchored = false
+        end
+    end
+end
+
+function Move.flyTo(name, goal, speed, minDuration, maxDuration, shouldContinue)
+    if Move.owner ~= name then
+        return false
+    end
+    local root = getRoot()
+    local character = LocalPlayer.Character
+    if not root or not character then
+        return false
+    end
+    local distance = (root.Position - goal.Position).Magnitude
+    local duration = math.clamp(distance / speed, minDuration, maxDuration)
+    root.Anchored = true
+    Move.anchored = true
+    local tween = Maid.tween(TweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear), {CFrame = goal}))
+    tween:Play()
+    local completed = false
+    while true do
+        if not alive() or Move.owner ~= name or not root.Parent or LocalPlayer.Character ~= character
+            or (shouldContinue and not shouldContinue()) then
+            pcall(function()
+                tween:Cancel()
+            end)
+            break
+        end
+        local playback = tween.PlaybackState
+        if playback == Enum.PlaybackState.Completed then
+            completed = true
+            break
+        end
+        if playback == Enum.PlaybackState.Cancelled then
+            break
+        end
+        RunService.Heartbeat:Wait()
+    end
+    Maid.untween(tween)
+    if root.Parent then
+        if completed then
+            root.AssemblyLinearVelocity = Vector3.zero
+        end
+        root.Anchored = false
+    end
+    Move.anchored = false
+    return completed
+end
+
+function Move.teleport(name, goal)
+    if Move.owner ~= name then
+        return false
+    end
+    local root = getRoot()
+    if not root then
+        return false
+    end
+    root.Anchored = false
+    root.CFrame = goal
+    root.AssemblyLinearVelocity = Vector3.zero
+    return true
+end
+
+Maid.onClean(function()
+    Move.forceRelease()
 end)
 
-local SettingsTab = Window:AddTab({
-    Name = "Settings",
-    Icon = "rbxassetid://10734950309"
-})
+local Esp = {gui = nil, active = {}}
 
-local SettingsSection = SettingsTab:AddSection("Settings", true)
-
-SettingsSection:AddToggle({
-    Title = T("auto_skip_cutscene"),
-    Default = State.AutoSkip,
-    Callback = function(value)
-        State.AutoSkip = value
-        saveConfig()
+function Esp.ensureGui()
+    local gui = Esp.gui
+    if gui and gui.Parent then
+        return gui
     end
-})
+    gui = Instance.new("ScreenGui")
+    gui.Name = "OpahX_ESP"
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 998
+    gui.Parent = getHui() or PlayerGui
+    Esp.gui = gui
+    return gui
+end
 
-SettingsSection:AddToggle({
-    Title = T("fullbright"),
-    Default = State.Fullbright,
-    Callback = function(value)
-        setFullbright(value)
-        saveConfig()
+function Esp.remove(id)
+    local entry = Esp.active[id]
+    if not entry then
+        return
     end
-})
-
-SettingsSection:AddButton({
-    Title = T("suggestions"),
-    Callback = function()
+    if entry.Billboard then
         pcall(function()
-            loadstring(game:HttpGet("https://pastefy.app/8az08XdX/raw"))()
+            entry.Billboard:Destroy()
         end)
     end
-})
+    if entry.Highlight then
+        pcall(function()
+            entry.Highlight:Destroy()
+        end)
+    end
+    Esp.active[id] = nil
+end
 
-local Running = true
+function Esp.clear()
+    for id in pairs(Esp.active) do
+        Esp.remove(id)
+    end
+end
 
-task.spawn(function()
-    while Running do
+function Esp.update(id, anchor, adornee, text, color)
+    pcall(function()
+        if not anchor or not anchor.Parent or not anchor:IsA("BasePart") then
+            Esp.remove(id)
+            return
+        end
+        if not adornee or not adornee.Parent or not (adornee:IsA("Model") or adornee:IsA("BasePart")) then
+            adornee = anchor
+        end
+        text = tostring(text or "Unknown")
+        color = typeof(color) == "Color3" and color or Color3.new(1, 1, 1)
+        local old = Esp.active[id]
+        if old and old.Anchor == anchor and old.Target == adornee and old.Billboard and old.Billboard.Parent
+            and old.Highlight and old.Highlight.Parent then
+            if old.Text ~= text then
+                old.Text = text
+                old.Label.Text = text
+            end
+            if old.Color ~= color then
+                old.Color = color
+                old.Label.TextColor3 = color
+                old.Highlight.FillColor = color
+                old.Highlight.OutlineColor = color
+            end
+            return
+        end
+        Esp.remove(id)
+        local gui = Esp.ensureGui()
+        local billboard = Instance.new("BillboardGui")
+        billboard.Name = "ItemESP_Billboard"
+        billboard.Adornee = anchor
+        billboard.Size = UDim2.fromOffset(220, 24)
+        billboard.StudsOffset = Vector3.new(0, 1.8, 0)
+        billboard.AlwaysOnTop = true
+        billboard.MaxDistance = 10000
+        billboard.Parent = gui
+        local label = Instance.new("TextLabel")
+        label.Name = "ItemName"
+        label.BackgroundTransparency = 1
+        label.Size = UDim2.fromScale(1, 1)
+        label.Font = Enum.Font.GothamBold
+        label.TextSize = 13
+        label.TextColor3 = color
+        label.TextStrokeColor3 = Color3.new(0, 0, 0)
+        label.TextStrokeTransparency = 0
+        label.Text = text
+        label.Parent = billboard
+        local highlight = Instance.new("Highlight")
+        highlight.Name = "ItemESP_Highlight"
+        highlight.Adornee = adornee
+        highlight.FillColor = color
+        highlight.OutlineColor = color
+        highlight.FillTransparency = 0.7
+        highlight.OutlineTransparency = 0
+        highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        highlight.Parent = gui
+        Esp.active[id] = {
+            Billboard = billboard,
+            Label = label,
+            Highlight = highlight,
+            Anchor = anchor,
+            Target = adornee,
+            Text = text,
+            Color = color
+        }
+    end)
+end
+
+function Esp.loop()
+    while alive() do
         local used = {}
         if State.EspOpah then
             local opah = Workspace:FindFirstChild("Opah")
-            local root = opah and (
-                opah:FindFirstChild("HumanoidRootPart")
-                or opah:FindFirstChildWhichIsA("BasePart", true)
-            )
+            local root = opah and (opah:FindFirstChild("HumanoidRootPart") or opah:FindFirstChildWhichIsA("BasePart", true))
             if root then
                 used.Opah = true
-                updateEsp(
-                    "Opah",
-                    root,
-                    opah,
-                    "OPAH [" .. getDistance(root.Position) .. "m]",
-                    Color3.fromRGB(255, 40, 40)
-                )
+                Esp.update("Opah", root, opah, "OPAH [" .. getDistance(root.Position) .. "m]", Color3.fromRGB(255, 40, 40))
             end
         end
         if State.EspPlayer then
@@ -2854,108 +1195,2208 @@ task.spawn(function()
                     local root = character and character:FindFirstChild("HumanoidRootPart")
                     if root then
                         used[player] = true
-                        updateEsp(
-                            player,
-                            root,
-                            character,
-                            player.Name .. " [" .. getDistance(root.Position) .. "m]",
-                            Color3.fromRGB(70, 255, 90)
-                        )
+                        Esp.update(player, root, character, player.Name .. " [" .. getDistance(root.Position) .. "m]", Color3.fromRGB(70, 255, 90))
                     end
                 end
             end
         end
-        for id in pairs(ActiveEsp) do
+        for id in pairs(Esp.active) do
             if not used[id] then
-                removeEsp(id)
+                Esp.remove(id)
             end
         end
-        task.wait(math.clamp(tonumber(State.UpdateDelay) or 0.5, 0.1, 5))
+        task.wait(0.5)
+    end
+end
+
+Maid.onClean(function()
+    Esp.clear()
+    if Esp.gui then
+        pcall(function()
+            Esp.gui:Destroy()
+        end)
+        Esp.gui = nil
     end
 end)
 
-RunService.Heartbeat:Connect(function(dt)
-    applyFullbrightFrame()
-    applySpeedModifier()
-    if State.AutoSkip then
-        skipTimer += dt
-        if skipTimer >= SkipInterval then
-            skipTimer = 0
-            pcall(triggerSkipCutscene)
+local World = {started = false, ready = false, targets = {}, prompts = {}, clicks = {}, boxes = {}}
+
+function World.classify(inst)
+    if inst:IsA("ProximityPrompt") then
+        World.prompts[inst] = true
+        pcall(function()
+            inst.HoldDuration = 0
+            inst.RequiresLineOfSight = false
+        end)
+    elseif inst:IsA("ClickDetector") then
+        World.clicks[inst] = true
+    elseif inst:IsA("BasePart") or inst:IsA("Model") then
+        local name = inst.Name
+        local display, group = Names.resolveTarget(name)
+        if display then
+            World.targets[inst] = {display = display, group = group}
+        end
+        local length = #name
+        if length >= 6 and length <= 30 and Names.isBoxName(name) then
+            World.boxes[inst] = true
         end
     end
+end
+
+function World.forget(inst)
+    World.targets[inst] = nil
+    World.prompts[inst] = nil
+    World.clicks[inst] = nil
+    World.boxes[inst] = nil
+end
+
+function World.ensure()
+    if World.started or not isSurvivalPlace then
+        return
+    end
+    World.started = true
+    Maid.connect(Workspace.DescendantAdded, function(inst)
+        if alive() then
+            World.classify(inst)
+        end
+    end)
+    Maid.connect(Workspace.DescendantRemoving, World.forget)
+    task.spawn(function()
+        local list = Workspace:GetDescendants()
+        for index = 1, #list do
+            if not alive() then
+                return
+            end
+            World.classify(list[index])
+            if index % 1500 == 0 then
+                task.wait()
+            end
+        end
+        World.ready = true
+    end)
+end
+
+local OYEN_END_POS = Vector3.new(-151.7, 18.9, 192.5)
+local OYEN_OFFSET = Vector3.new(0, 3, 0)
+local OYEN_ATTEMPTS = 3
+local OYEN_ATTEMPT_SECONDS = 4
+local OYEN_REACH = 10
+local OYEN_FLY_SPEED = 150
+
+local Oyen = {busy = false, target = nil, token = 0}
+
+function Oyen.findNearest()
+    local root = getRoot()
+    if not root then
+        return nil
+    end
+    local best, bestDistance = nil, math.huge
+    for inst, info in pairs(World.targets) do
+        if info.group == "oyen" and inst.Parent and inst:IsDescendantOf(Workspace) and not Names.hasTargetAncestor(inst) then
+            local anchor = getAnchor(inst)
+            if anchor then
+                local distance = (anchor.Position - root.Position).Magnitude
+                if distance < bestDistance then
+                    best, bestDistance = inst, distance
+                end
+            end
+        end
+    end
+    return best
+end
+
+function Oyen.holdingCount()
+    local count = 0
+    local function scan(container)
+        if container then
+            for _, child in ipairs(container:GetChildren()) do
+                local _, group = Names.resolveTarget(child.Name)
+                if group == "oyen" then
+                    count = count + 1
+                end
+            end
+        end
+    end
+    scan(LocalPlayer.Character)
+    scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
+    return count
+end
+
+function Oyen.taken(target, holdingBefore)
+    if not target.Parent or not target:IsDescendantOf(Workspace) then
+        return true
+    end
+    return Oyen.holdingCount() > holdingBefore
+end
+
+function Oyen.interact(target)
+    for _, desc in ipairs(target:GetDescendants()) do
+        if desc:IsA("ClickDetector") then
+            triggerClick(desc)
+        elseif desc:IsA("ProximityPrompt") then
+            triggerPrompt(desc)
+        end
+    end
+end
+
+function Oyen.sequence(token)
+    local function go()
+        return alive() and Oyen.token == token
+    end
+    World.ensure()
+    local deadline = os.clock() + 8
+    local target = Oyen.findNearest()
+    while not target and go() and os.clock() < deadline do
+        task.wait(0.25)
+        target = Oyen.findNearest()
+    end
+    if not target or not go() then
+        return false
+    end
+    if not Move.waitAcquire("oyen", go, 10) then
+        return false
+    end
+    local holdingBefore = Oyen.holdingCount()
+    Oyen.target = target
+    local success = false
+    for _ = 1, OYEN_ATTEMPTS do
+        if not go() or not target.Parent then
+            break
+        end
+        local root = getRoot()
+        local position = getTargetPos(target)
+        if not root or not position then
+            break
+        end
+        local arrived = true
+        if (root.Position - position).Magnitude > OYEN_REACH then
+            arrived = Move.flyTo("oyen", CFrame.new(position + OYEN_OFFSET), OYEN_FLY_SPEED, 0.1, 3, function()
+                return go() and target.Parent ~= nil
+            end)
+        end
+        if arrived then
+            local untilTime = os.clock() + OYEN_ATTEMPT_SECONDS
+            while go() and os.clock() < untilTime do
+                if Oyen.taken(target, holdingBefore) then
+                    success = true
+                    break
+                end
+                Oyen.interact(target)
+                task.wait(0.15)
+            end
+        end
+        if success then
+            break
+        end
+    end
+    Oyen.target = nil
+    if success and go() then
+        Move.teleport("oyen", CFrame.new(OYEN_END_POS))
+    end
+    return success
+end
+
+function Oyen.run()
+    if not isSurvivalPlace or Oyen.busy then
+        return
+    end
+    Oyen.busy = true
+    Oyen.token = Oyen.token + 1
+    local token = Oyen.token
+    task.spawn(function()
+        pcall(Oyen.sequence, token)
+        if Oyen.token == token then
+            Oyen.target = nil
+        end
+        Move.release("oyen")
+        Oyen.busy = false
+    end)
+end
+
+Maid.onClean(function()
+    Oyen.token = Oyen.token + 1
+    Oyen.target = nil
+    Move.release("oyen")
 end)
 
 if isSurvivalPlace then
-    UserInputService.InputBegan:Connect(function(input, gameProcessed)
-        if gameProcessed then return end
-        if input.KeyCode == Enum.KeyCode.RightShift then
-            setAutoGeneratorEnabled(not autoGeneratorEnabled)
+    Maid.connect(ProximityPromptService.PromptShown, function(prompt)
+        local target = Oyen.target
+        if not target or not target.Parent then
+            return
         end
-    end)
-    RunService.RenderStepped:Connect(function()
-        local now = os.clock()
-        runAutoGeneratorSafe(now)
-        local char = LocalPlayer.Character
-        if not char then return end
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
-        local myPosition = hrp.Position
-        local endDistance = (myPosition - OYEN_END_POS).Magnitude
-        if endDistance <= 6 and not oyenPlacedNotified then
-            oyenPlacedNotified = true
-        elseif endDistance > 20 and oyenPlacedNotified then
-            oyenPlacedNotified = false
+        local belongs = prompt:IsDescendantOf(target)
+        if not belongs then
+            local promptPosition = getPartPosition(prompt.Parent)
+            local targetPosition = getTargetPos(target)
+            belongs = promptPosition ~= nil and targetPosition ~= nil
+                and (promptPosition - targetPosition).Magnitude <= PROMPT_DISTANCE
         end
-        local closest, closestDistance = nil, math.huge
-        for inst, data in pairs(espData) do
-            if inst and inst.Parent and GROUPS[data.group].enabled then
-                local position = (data.anchor and data.anchor.Parent and data.anchor.Position)
-                    or getSurvPosition(inst)
-                data._pos = position
-                if position then
-                    local distance = (position - myPosition).Magnitude
-                    if distance < closestDistance then
-                        closestDistance = distance
-                        closest = inst
-                    end
-                end
-            end
-        end
-        for inst, data in pairs(espData) do
-            if not inst or not inst.Parent then
-                removeESP(inst)
-                continue
-            end
-            local group = GROUPS[data.group]
-            if not group.enabled then
-                data.billboard.Enabled = false
-                data.highlight.Enabled = false
-                continue
-            end
-            local position = data._pos
-                or (data.anchor and data.anchor.Parent and data.anchor.Position)
-                or getSurvPosition(inst)
-            if not position then continue end
-            local distance = (position - myPosition).Magnitude
-            data.billboard.Enabled = true
-            data.highlight.Enabled = true
-            local color = group.baseColor
-            data.highlight.FillColor = color
-            data.nameLabel.TextColor3 = color
-            local isHere = inst == closest and distance <= CONFIG.HereDistance
-            data.hereLabel.Visible = isHere
-            data.hereLabel.TextColor3 = color
+        if belongs then
+            triggerPrompt(prompt)
         end
     end)
 end
 
-Window:Build()
+local KERAN_CFG = {
+    FlySpeed = 70,
+    Offset = Vector3.new(0, 3, 0),
+    ArriveHold = 0.15,
+    Pause = 0.8,
+    ScanInterval = 3,
+    CdRadius = 0.7,
+    Refire = 2,
+    RefireDelay = 0.15,
+    Cooldown = 25,
+}
 
-LocalPlayer.CharacterRemoving:Connect(function()
-    clearEsp()
-    if isSurvivalPlace then
-        isFlying = false
-        cancelAuto()
+local Keran = {active = false, token = 0, cooldown = {}}
+
+function Keran.isAlive(token)
+    return alive() and Keran.active and Keran.token == token
+end
+
+function Keran.targets()
+    local root = getRoot()
+    local origin = root and root.Position or Vector3.zero
+    local now = os.clock()
+    local list, seen = {}, {}
+    for prompt in pairs(World.prompts) do
+        if not prompt.Parent then
+            World.prompts[prompt] = nil
+        elseif prompt.Enabled and Names.keranPrompt(prompt) then
+            local part = Names.promptPart(prompt)
+            if part and part.Parent and not seen[part] and (Keran.cooldown[part] or 0) <= now then
+                seen[part] = true
+                list[#list + 1] = {prompt = prompt, part = part, dist = (part.Position - origin).Magnitude}
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        return a.dist < b.dist
+    end)
+    return list
+end
+
+function Keran.fire(target, token)
+    local anchorPosition = target.part.Position
+    for index = 1, KERAN_CFG.Refire do
+        if not Keran.isAlive(token) or not target.part.Parent then
+            return
+        end
+        for detector in pairs(World.clicks) do
+            if detector.Parent then
+                local position = getPartPosition(detector.Parent)
+                if position and (position - anchorPosition).Magnitude <= KERAN_CFG.CdRadius then
+                    triggerClick(detector)
+                end
+            else
+                World.clicks[detector] = nil
+            end
+        end
+        triggerPrompt(target.prompt)
+        if index < KERAN_CFG.Refire then
+            task.wait(KERAN_CFG.RefireDelay)
+        end
+    end
+end
+
+function Keran.step(token)
+    local targets = Keran.targets()
+    if #targets == 0 then
+        waitFor(KERAN_CFG.ScanInterval, function()
+            return Keran.isAlive(token)
+        end)
+        return
+    end
+    local target = targets[1]
+    local function go()
+        return Keran.isAlive(token)
+    end
+    if not Move.waitAcquire("keran", go, 6) then
+        return
+    end
+    local arrived = Move.flyTo("keran", CFrame.new(target.part.Position + KERAN_CFG.Offset), KERAN_CFG.FlySpeed, 0.1, 3, function()
+        return go() and target.part.Parent ~= nil
+    end)
+    if arrived and go() then
+        waitFor(KERAN_CFG.ArriveHold, go)
+        Keran.fire(target, token)
+        Keran.cooldown[target.part] = os.clock() + KERAN_CFG.Cooldown
+    else
+        Keran.cooldown[target.part] = os.clock() + 5
+    end
+    Move.release("keran")
+    waitFor(KERAN_CFG.Pause, go)
+end
+
+function Keran.loop(token)
+    while Keran.isAlive(token) do
+        local root = getRoot()
+        if not root or not getHumanoid() then
+            waitFor(0.3, function()
+                return Keran.isAlive(token)
+            end)
+        else
+            pcall(Keran.step, token)
+        end
+        Move.release("keran")
+        RunService.Heartbeat:Wait()
+    end
+    Move.release("keran")
+end
+
+function Keran.set(enabled)
+    Keran.active = enabled
+    Keran.token = Keran.token + 1
+    if enabled then
+        World.ensure()
+        Keran.cooldown = {}
+        task.spawn(Keran.loop, Keran.token)
+    else
+        Move.release("keran")
+    end
+end
+
+Maid.onClean(function()
+    Keran.active = false
+    Keran.token = Keran.token + 1
+    Move.release("keran")
+end)
+
+local SEKRING_CFG = {
+    FlySpeed = 120,
+    Offset = Vector3.new(0, 3, 0),
+    ArriveHold = 0.05,
+    ScanInterval = 0.5,
+    CdRadius = 0.7,
+    TakeTimeout = 3,
+    RefireDelay = 0.15,
+    SkipSeconds = 8,
+    BoxOffset = Vector3.new(0, 2, 0),
+    BoxClickRadius = 1.5,
+    BoxRefire = 3,
+    AfterDeliverPause = 1,
+    MaxDeliverFailures = 3,
+}
+
+local Sekring = {active = false, token = 0, skip = {}, failures = 0, objectCarry = false}
+
+function Sekring.isAlive(token)
+    return alive() and Sekring.active and Sekring.token == token
+end
+
+function Sekring.holdingCount()
+    local count = 0
+    local function scan(container)
+        if container then
+            for _, child in ipairs(container:GetChildren()) do
+                if Names.isFuseName(child.Name) then
+                    count = count + 1
+                end
+            end
+        end
+    end
+    scan(LocalPlayer.Character)
+    scan(LocalPlayer:FindFirstChildOfClass("Backpack"))
+    return count
+end
+
+function Sekring.targets()
+    local root = getRoot()
+    local origin = root and root.Position or Vector3.zero
+    local now = os.clock()
+    local list, seen = {}, {}
+    local function consider(obj)
+        local part = Names.promptPart(obj)
+        if obj:IsA("ClickDetector") then
+            part = obj.Parent and (obj.Parent:IsA("BasePart") and obj.Parent or Names.promptPart(obj))
+        end
+        if part and part.Parent and not seen[part] and not ((Sekring.skip[part] or 0) > now) then
+            seen[part] = true
+            list[#list + 1] = {obj = obj, part = part, dist = (part.Position - origin).Magnitude}
+        end
+    end
+    for prompt in pairs(World.prompts) do
+        if not prompt.Parent then
+            World.prompts[prompt] = nil
+        elseif prompt.Enabled and Names.fusePrompt(prompt) then
+            consider(prompt)
+        end
+    end
+    for detector in pairs(World.clicks) do
+        if not detector.Parent then
+            World.clicks[detector] = nil
+        elseif Names.fuseClick(detector) then
+            consider(detector)
+        end
+    end
+    table.sort(list, function(a, b)
+        return a.dist < b.dist
+    end)
+    return list
+end
+
+function Sekring.fireAtTarget(target)
+    local anchorPosition = target.part.Position
+    local scope = target.part.Parent
+    if scope and scope ~= Workspace and Names.isFuseName(scope.Name) then
+        for _, desc in ipairs(scope:GetDescendants()) do
+            if desc:IsA("ClickDetector") then
+                triggerClick(desc)
+            elseif desc:IsA("ProximityPrompt") then
+                triggerPrompt(desc)
+            end
+        end
+    end
+    if target.obj:IsA("ClickDetector") then
+        triggerClick(target.obj)
+    end
+    for detector in pairs(World.clicks) do
+        if detector.Parent and detector ~= target.obj then
+            local position = getPartPosition(detector.Parent)
+            if position and (position - anchorPosition).Magnitude <= SEKRING_CFG.CdRadius then
+                triggerClick(detector)
+            end
+        end
+    end
+    if target.obj:IsA("ProximityPrompt") then
+        triggerPrompt(target.obj)
+    end
+end
+
+function Sekring.taken(target, before)
+    if Sekring.holdingCount() > before then
+        return true, "tool"
+    end
+    if not target.part.Parent or not target.part:IsDescendantOf(Workspace) or not target.obj.Parent then
+        return true, "object"
+    end
+    return false, nil
+end
+
+function Sekring.take(target, token, before)
+    local deadline = os.clock() + SEKRING_CFG.TakeTimeout
+    while Sekring.isAlive(token) and os.clock() < deadline do
+        local took, how = Sekring.taken(target, before)
+        if took then
+            return true, how
+        end
+        Sekring.fireAtTarget(target)
+        task.wait(SEKRING_CFG.RefireDelay)
+    end
+    return Sekring.taken(target, before)
+end
+
+function Sekring.findBox()
+    local root = getRoot()
+    local origin = root and root.Position or Vector3.zero
+    local best, bestDistance = nil, math.huge
+    for box in pairs(World.boxes) do
+        if not box.Parent then
+            World.boxes[box] = nil
+        else
+            local parent = box.Parent
+            local nested = parent and parent ~= Workspace and Names.isBoxName(parent.Name)
+            if not nested then
+                local position = getTargetPos(box)
+                if position then
+                    local distance = (position - origin).Magnitude
+                    if distance < bestDistance then
+                        best, bestDistance = box, distance
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+function Sekring.clickBox(box, boxPosition)
+    for _, desc in ipairs(box:GetDescendants()) do
+        if desc:IsA("ClickDetector") then
+            triggerClick(desc)
+        elseif desc:IsA("ProximityPrompt") then
+            triggerPrompt(desc)
+        end
+    end
+    if box:IsA("BasePart") then
+        for _, child in ipairs(box:GetChildren()) do
+            if child:IsA("ClickDetector") then
+                triggerClick(child)
+            end
+        end
+    end
+    for detector in pairs(World.clicks) do
+        if detector.Parent and not detector:IsDescendantOf(box) then
+            local position = getPartPosition(detector.Parent)
+            if position and (position - boxPosition).Magnitude <= SEKRING_CFG.BoxClickRadius then
+                triggerClick(detector)
+            end
+        end
+    end
+end
+
+function Sekring.deliver(box, token, before)
+    local function go()
+        return Sekring.isAlive(token)
+    end
+    if not Move.waitAcquire("sekring", go, 6) then
+        return false
+    end
+    local delivered = false
+    local boxPosition = getTargetPos(box)
+    if boxPosition and Move.teleport("sekring", CFrame.new(boxPosition + SEKRING_CFG.BoxOffset)) then
+        for _ = 1, SEKRING_CFG.BoxRefire do
+            if not go() or not box.Parent then
+                break
+            end
+            Sekring.clickBox(box, boxPosition)
+            task.wait(SEKRING_CFG.RefireDelay)
+            if before > 0 and Sekring.holdingCount() < before then
+                delivered = true
+                break
+            end
+        end
+        if before == 0 and go() then
+            delivered = true
+        end
+    end
+    Move.release("sekring")
+    return delivered
+end
+
+function Sekring.step(token)
+    local function go()
+        return Sekring.isAlive(token)
+    end
+    local holding = Sekring.holdingCount()
+    local carrying = holding > 0 or Sekring.objectCarry
+    if not carrying then
+        local targets = Sekring.targets()
+        if #targets == 0 then
+            waitFor(0.3, go)
+            return
+        end
+        local target = targets[1]
+        if not Move.waitAcquire("sekring", go, 6) then
+            return
+        end
+        local arrived = Move.flyTo("sekring", CFrame.new(target.part.Position + SEKRING_CFG.Offset), SEKRING_CFG.FlySpeed, 0.1, 3, function()
+            return go() and target.part.Parent ~= nil
+        end)
+        local got = false
+        if arrived and go() then
+            waitFor(SEKRING_CFG.ArriveHold, go)
+            local took, how = Sekring.take(target, token, holding)
+            got = took
+            if took and how == "object" and Sekring.holdingCount() <= holding then
+                Sekring.objectCarry = true
+            end
+        end
+        Move.release("sekring")
+        if not got then
+            Sekring.skip[target.part] = os.clock() + (arrived and SEKRING_CFG.SkipSeconds or 2)
+        end
+        return
+    end
+    local box = Sekring.findBox()
+    if not box then
+        waitFor(SEKRING_CFG.ScanInterval, go)
+        return
+    end
+    if Sekring.deliver(box, token, holding) then
+        Sekring.failures = 0
+        Sekring.objectCarry = false
+        waitFor(SEKRING_CFG.AfterDeliverPause, go)
+    else
+        Sekring.failures = Sekring.failures + 1
+        waitFor(1.5, go)
+        if Sekring.failures >= SEKRING_CFG.MaxDeliverFailures then
+            Sekring.objectCarry = false
+            task.defer(function()
+                Features.set("AutoSekring", false, false)
+            end)
+        end
+    end
+end
+
+function Sekring.loop(token)
+    while Sekring.isAlive(token) do
+        if not getRoot() or not getHumanoid() then
+            waitFor(0.3, function()
+                return Sekring.isAlive(token)
+            end)
+        else
+            pcall(Sekring.step, token)
+        end
+        Move.release("sekring")
+        RunService.Heartbeat:Wait()
+    end
+    Move.release("sekring")
+end
+
+function Sekring.set(enabled)
+    Sekring.active = enabled
+    Sekring.token = Sekring.token + 1
+    if enabled then
+        World.ensure()
+        Sekring.skip = {}
+        Sekring.failures = 0
+        Sekring.objectCarry = false
+        task.spawn(Sekring.loop, Sekring.token)
+    else
+        Move.release("sekring")
+    end
+end
+
+Maid.onClean(function()
+    Sekring.active = false
+    Sekring.token = Sekring.token + 1
+    Move.release("sekring")
+end)
+
+local SurvEsp = {
+    data = {},
+    pending = {},
+    colors = {
+        semak = Color3.fromRGB(0, 255, 100),
+        generator = Color3.fromRGB(0, 150, 255),
+        oyen = Color3.fromRGB(255, 165, 0),
+    },
+    hereDistance = 40,
+    maxTries = 40,
+}
+
+function SurvEsp.enabled(group)
+    if group == "semak" then
+        return State.EspSemak
+    end
+    if group == "generator" then
+        return State.EspGenerator
+    end
+    return State.EspOyen
+end
+
+function SurvEsp.remove(inst)
+    local entry = SurvEsp.data[inst]
+    if entry then
+        pcall(function()
+            entry.highlight:Destroy()
+        end)
+        pcall(function()
+            entry.billboard:Destroy()
+        end)
+        SurvEsp.data[inst] = nil
+    end
+end
+
+function SurvEsp.create(inst, info)
+    local anchor = getAnchor(inst)
+    if not anchor then
+        return nil
+    end
+    local color = SurvEsp.colors[info.group]
+    if inst:IsA("Model") then
+        for other in pairs(SurvEsp.data) do
+            if other ~= inst and inst:IsAncestorOf(other) then
+                SurvEsp.remove(other)
+            end
+        end
+    end
+    local highlight = Instance.new("Highlight")
+    highlight.Adornee = inst
+    highlight.FillColor = color
+    highlight.OutlineColor = Color3.fromRGB(255, 255, 255)
+    highlight.FillTransparency = 0.5
+    highlight.OutlineTransparency = 0
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.Parent = anchor
+    local billboard = Instance.new("BillboardGui")
+    billboard.Adornee = anchor
+    billboard.Size = UDim2.new(0, 100, 0, 32)
+    billboard.StudsOffset = Vector3.new(0, 2.5, 0)
+    billboard.AlwaysOnTop = true
+    billboard.MaxDistance = 1000000
+    billboard.Parent = anchor
+    local here = Instance.new("TextLabel")
+    here.Size = UDim2.new(1, 0, 0, 14)
+    here.Position = UDim2.new(0, 0, -0.5, 0)
+    here.BackgroundTransparency = 1
+    here.TextColor3 = color
+    here.TextStrokeTransparency = 0
+    here.TextStrokeColor3 = Color3.fromRGB(255, 255, 255)
+    here.Font = Enum.Font.GothamBlack
+    here.TextScaled = true
+    here.Text = T("here_label")
+    here.Visible = false
+    here.Parent = billboard
+    local name = Instance.new("TextLabel")
+    name.Size = UDim2.new(1, 0, 0, 14)
+    name.Position = UDim2.new(0, 0, 0.5, 0)
+    name.BackgroundTransparency = 1
+    name.TextColor3 = color
+    name.TextStrokeTransparency = 0
+    name.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    name.Font = Enum.Font.GothamBold
+    name.TextScaled = true
+    name.Text = info.display
+    name.Parent = billboard
+    local entry = {highlight = highlight, billboard = billboard, hereLabel = here, anchor = anchor}
+    SurvEsp.data[inst] = entry
+    return entry
+end
+
+function SurvEsp.step()
+    local root = getRoot()
+    local origin = root and root.Position or nil
+    local closest, closestDistance = nil, math.huge
+    for inst, info in pairs(World.targets) do
+        local entry = SurvEsp.data[inst]
+        if not inst.Parent or not inst:IsDescendantOf(Workspace) then
+            World.targets[inst] = nil
+            SurvEsp.pending[inst] = nil
+            if entry then
+                SurvEsp.remove(inst)
+            end
+        elseif not SurvEsp.enabled(info.group) then
+            SurvEsp.pending[inst] = nil
+            if entry then
+                SurvEsp.remove(inst)
+            end
+        else
+            if info.nested == nil then
+                info.nested = Names.hasTargetAncestor(inst)
+            end
+            if info.nested then
+                if entry then
+                    SurvEsp.remove(inst)
+                    entry = nil
+                end
+            else
+                if entry and not (entry.highlight.Parent and entry.billboard.Parent and entry.anchor.Parent) then
+                    SurvEsp.remove(inst)
+                    entry = nil
+                end
+                if not entry then
+                    local tries = SurvEsp.pending[inst] or 0
+                    if tries < SurvEsp.maxTries then
+                        entry = SurvEsp.create(inst, info)
+                        if entry then
+                            SurvEsp.pending[inst] = nil
+                        else
+                            SurvEsp.pending[inst] = tries + 1
+                        end
+                    end
+                end
+                if entry and origin then
+                    local distance = (entry.anchor.Position - origin).Magnitude
+                    entry.distance = distance
+                    if distance < closestDistance then
+                        closest, closestDistance = inst, distance
+                    end
+                end
+            end
+        end
+    end
+    for inst, entry in pairs(SurvEsp.data) do
+        local isHere = inst == closest and closestDistance <= SurvEsp.hereDistance
+        if entry.hereLabel.Visible ~= isHere then
+            entry.hereLabel.Visible = isHere
+        end
+    end
+end
+
+function SurvEsp.loop()
+    while alive() do
+        pcall(SurvEsp.step)
+        task.wait(0.12)
+    end
+end
+
+function SurvEsp.refresh()
+    SurvEsp.pending = {}
+    for inst, info in pairs(World.targets) do
+        if not SurvEsp.enabled(info.group) and SurvEsp.data[inst] then
+            SurvEsp.remove(inst)
+        end
+    end
+end
+
+Maid.onClean(function()
+    for inst in pairs(SurvEsp.data) do
+        SurvEsp.remove(inst)
     end
 end)
+
+local Light = {
+    props = {"Brightness", "ClockTime", "FogEnd", "GlobalShadows", "Ambient", "OutdoorAmbient"},
+    base = {},
+    values = {
+        Brightness = 2,
+        ClockTime = 14,
+        FogEnd = 1000000,
+        GlobalShadows = false,
+        Ambient = Color3.fromRGB(200, 200, 200),
+        OutdoorAmbient = Color3.fromRGB(200, 200, 200),
+    },
+    active = false,
+    conn = nil,
+}
+
+for _, prop in ipairs(Light.props) do
+    Light.base[prop] = Lighting[prop]
+    Maid.connect(Lighting:GetPropertyChangedSignal(prop), function()
+        local current = Lighting[prop]
+        if not Light.active or current ~= Light.values[prop] then
+            Light.base[prop] = current
+        end
+    end)
+end
+
+function Light.frame()
+    for _, prop in ipairs(Light.props) do
+        if Lighting[prop] ~= Light.values[prop] then
+            Lighting[prop] = Light.values[prop]
+        end
+    end
+end
+
+function Light.set(enabled)
+    if enabled then
+        if Light.active then
+            return
+        end
+        Light.active = true
+        Light.conn = RunService.Heartbeat:Connect(Light.frame)
+    else
+        if not Light.active then
+            return
+        end
+        Light.active = false
+        if Light.conn then
+            Light.conn:Disconnect()
+            Light.conn = nil
+        end
+        for _, prop in ipairs(Light.props) do
+            pcall(function()
+                Lighting[prop] = Light.base[prop]
+            end)
+        end
+    end
+end
+
+Maid.onClean(function()
+    Light.set(false)
+end)
+
+local Speed = {multiplier = 1.2, base = 1, applied = nil, hadAttribute = false}
+
+function Speed.readAttribute()
+    local ok, value = pcall(function()
+        return LocalPlayer:GetAttribute("SpeedMultiplier")
+    end)
+    if ok then
+        return true, value
+    end
+    return false, nil
+end
+
+function Speed.writeAttribute(value)
+    pcall(function()
+        LocalPlayer:SetAttribute("SpeedMultiplier", value)
+    end)
+end
+
+function Speed.restore()
+    if Speed.applied == nil then
+        return
+    end
+    local ok, current = Speed.readAttribute()
+    if ok and current == Speed.applied then
+        if Speed.hadAttribute then
+            Speed.writeAttribute(Speed.base)
+        else
+            Speed.writeAttribute(nil)
+        end
+    end
+    Speed.applied = nil
+end
+
+function Speed.step()
+    local ok, current = Speed.readAttribute()
+    if not ok then
+        return
+    end
+    if not State.SpeedModifier then
+        Speed.restore()
+        return
+    end
+    if Speed.applied == nil then
+        Speed.hadAttribute = current ~= nil
+        Speed.base = type(current) == "number" and current or 1
+    elseif current ~= Speed.applied and type(current) == "number" then
+        Speed.hadAttribute = true
+        Speed.base = current
+    end
+    local target = Speed.base * Speed.multiplier
+    if current ~= target then
+        Speed.writeAttribute(target)
+    end
+    Speed.applied = target
+end
+
+function Speed.apply()
+    Speed.step()
+end
+
+Maid.onClean(function()
+    Speed.restore()
+end)
+
+local Sprint = {config = nil, original = nil, resolved = false, resolving = false, target = false}
+
+function Sprint.resolve()
+    if Sprint.resolved then
+        return Sprint.config
+    end
+    if Sprint.resolving then
+        while Sprint.resolving and alive() do
+            task.wait(0.1)
+        end
+        return Sprint.config
+    end
+    Sprint.resolving = true
+    pcall(function()
+        local system = ReplicatedStorage:WaitForChild("SprintSystem", 5)
+        local module = system and system:FindFirstChild("SprintConfig")
+        if module and module:IsA("ModuleScript") then
+            Sprint.config = require(module)
+        end
+    end)
+    Sprint.resolved = true
+    Sprint.resolving = false
+    return Sprint.config
+end
+
+function Sprint.apply(enabled)
+    Sprint.target = enabled
+    task.spawn(function()
+        local config = Sprint.resolve()
+        if not alive() or type(config) ~= "table" or config.DrainPerSecond == nil then
+            return
+        end
+        if Sprint.original == nil then
+            Sprint.original = config.DrainPerSecond
+        end
+        pcall(function()
+            config.DrainPerSecond = Sprint.target and 0 or Sprint.original
+        end)
+    end)
+end
+
+Maid.onClean(function()
+    local config = Sprint.config
+    if type(config) == "table" and Sprint.original ~= nil then
+        pcall(function()
+            config.DrainPerSecond = Sprint.original
+        end)
+    end
+end)
+
+local DoubleJump = {used = false, airSince = nil, lastJump = 0, stateConn = nil}
+
+function DoubleJump.bind(humanoid)
+    if DoubleJump.stateConn then
+        DoubleJump.stateConn:Disconnect()
+        DoubleJump.stateConn = nil
+    end
+    DoubleJump.used = false
+    DoubleJump.airSince = nil
+    if not humanoid then
+        return
+    end
+    DoubleJump.stateConn = humanoid.StateChanged:Connect(function(_, newState)
+        if newState == Enum.HumanoidStateType.Jumping or newState == Enum.HumanoidStateType.Freefall then
+            if DoubleJump.airSince == nil then
+                DoubleJump.airSince = os.clock()
+            end
+        elseif newState == Enum.HumanoidStateType.Landed or newState == Enum.HumanoidStateType.Running
+            or newState == Enum.HumanoidStateType.RunningNoPhysics or newState == Enum.HumanoidStateType.Climbing
+            or newState == Enum.HumanoidStateType.Seated or newState == Enum.HumanoidStateType.Swimming then
+            DoubleJump.used = false
+            DoubleJump.airSince = nil
+        end
+    end)
+end
+
+Maid.connect(UserInputService.JumpRequest, function()
+    if not State.DoubleJump then
+        return
+    end
+    local humanoid = getHumanoid()
+    if not humanoid then
+        return
+    end
+    local now = os.clock()
+    if DoubleJump.used or DoubleJump.airSince == nil or now - DoubleJump.airSince < 0.15 or now - DoubleJump.lastJump < 0.15 then
+        return
+    end
+    DoubleJump.used = true
+    DoubleJump.lastJump = now
+    humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+end)
+
+Maid.onClean(function()
+    if DoubleJump.stateConn then
+        DoubleJump.stateConn:Disconnect()
+        DoubleJump.stateConn = nil
+    end
+end)
+
+local Noclip = {parts = setmetatable({}, {__mode = "k"}), conn = nil}
+
+function Noclip.step()
+    local character = LocalPlayer.Character
+    if not character then
+        return
+    end
+    for _, part in ipairs(character:GetDescendants()) do
+        if part:IsA("BasePart") and part.CanCollide then
+            Noclip.parts[part] = true
+            part.CanCollide = false
+        end
+    end
+end
+
+function Noclip.restore()
+    for part in pairs(Noclip.parts) do
+        if part.Parent then
+            part.CanCollide = true
+        end
+        Noclip.parts[part] = nil
+    end
+end
+
+function Noclip.set(enabled)
+    if enabled then
+        if not Noclip.conn then
+            Noclip.conn = RunService.Stepped:Connect(Noclip.step)
+        end
+    else
+        if Noclip.conn then
+            Noclip.conn:Disconnect()
+            Noclip.conn = nil
+        end
+        Noclip.restore()
+    end
+end
+
+Maid.onClean(function()
+    Noclip.set(false)
+end)
+
+local Skip = {nextAllowed = 0}
+
+function Skip.find()
+    local gui = PlayerGui:FindFirstChild("CutsceneGui")
+    if not gui then
+        return nil
+    end
+    local button = gui:FindFirstChild("SkipButton", true)
+    if button and GuiUtil.pressable(button) then
+        return button
+    end
+    return nil
+end
+
+function Skip.step()
+    local now = os.clock()
+    if now < Skip.nextAllowed then
+        return
+    end
+    local button = Skip.find()
+    if button and GuiUtil.fireOne(button) then
+        Skip.nextAllowed = now + 0.6
+    end
+end
+
+local GEN_CFG = {
+    LEAD_BASE = 0.03,
+    LEAD_PING_FACTOR = 0.5,
+    LEAD_MIN = 0.015,
+    LEAD_MAX = 0.12,
+    MARGIN_MAX = 0.012,
+    MARGIN_WIDTH_FRACTION = 0.2,
+    MARGIN_SPEED_FACTOR = 0.004,
+    HIT_COOLDOWN = 0.12,
+    GREEN_HUE = {0.22, 0.45},
+    MIN_SAT = 0.35,
+    MIN_VAL = 0.30,
+    KEYWORDS = {
+        "TENDANG", "SEPAK", "TEMBAK", "HOOK", "PUKUL", "CATCH", "AMBIL", "PENCET",
+        "TANGKAP", "TEKAN", "CANGKUK", "KUIS",
+        "KICK", "SHOOT", "PUNCH", "TAKE", "PRESS", "GRAB"
+    },
+    MARKER_WORDS = {
+        "CURSOR", "MARKER", "NEEDLE", "INDICATOR", "POINTER",
+        "PENANDA", "JARUM", "PANAH", "GARIS", "THUMB", "HANDLE", "KNOB"
+    },
+    BAR_WORDS = {"BAR", "SKILL", "CHECK", "PERFECT", "GENERATOR", "TIMING", "METER"},
+    BUTTON_OVERRIDE = "",
+    MARKER_OVERRIDE = "",
+    SCAN_INTERVAL = 0.35,
+    MIN_SCAN_GAP = 0.2,
+    MIN_BAR_SCORE = 60,
+    ZONE_SAMPLES = 240,
+    ZONE_REFRESH = 0.08,
+    SEGMENT_REFRESH = 0.5,
+    SESSION_TIMEOUT = 4,
+    JUMP = 0.3,
+    LATCH_TIMEOUT = 1.0,
+    LOCK_VOTES = 4,
+    LOCK_MIN_TRAVEL = 0.03,
+    NO_MARKER_SECONDS = 4,
+    NO_HIT_SECONDS = 8,
+    NO_GREEN_SECONDS = 10,
+    SHOW_STATUS_HUD = true,
+}
+
+local GEN_KEYWORD_SET = {}
+for _, word in ipairs(GEN_CFG.KEYWORDS) do
+    GEN_KEYWORD_SET[word] = true
+end
+
+local Gen = {
+    enabled = false,
+    bar = nil,
+    barSig = nil,
+    barSince = 0,
+    barHiddenAt = nil,
+    lastBarSeen = -100,
+    gradient = nil,
+    gradientHost = nil,
+    zones = {},
+    zonesAt = 0,
+    zonesDirty = true,
+    segments = {},
+    segmentSet = {},
+    segmentsAt = 0,
+    solidGreen = false,
+    cursor = nil,
+    cursorBadSince = nil,
+    cursorW0 = nil,
+    cursorLockedAt = 0,
+    cursorMoved = false,
+    trackedSince = 0,
+    learned = nil,
+    velocity = 0,
+    lastPos = nil,
+    lastSample = nil,
+    latch = nil,
+    lastFire = -100,
+    lastClickAt = 0,
+    lastGreenSeen = 0,
+    hits = 0,
+    strikes = 0,
+    pressFailures = 0,
+    buttonList = {},
+    buttonAt = -100,
+    badBars = {},
+    badMarkers = {},
+    badButtons = {},
+    votes = {},
+    votesAt = 0,
+    prevSnap = nil,
+    nextSnap = 0,
+    nextScan = 0,
+    lastScanAt = -100,
+    gradients = {},
+    classCache = setmetatable({}, {__mode = "k"}),
+    hooks = {},
+    errorFrames = 0,
+    status = "",
+    statusColor = Color3.fromRGB(255, 210, 120),
+    colorText = "-",
+    hud = nil,
+    hudLabel = nil,
+    hudText = nil,
+}
+
+function Gen.isGreen(color)
+    local hue, saturation, value = Color3.toHSV(color)
+    return hue >= GEN_CFG.GREEN_HUE[1] and hue <= GEN_CFG.GREEN_HUE[2]
+        and saturation >= GEN_CFG.MIN_SAT and value >= GEN_CFG.MIN_VAL
+end
+
+function Gen.isRed(color)
+    local hue, saturation, value = Color3.toHSV(color)
+    return (hue < 0.05 or hue > 0.95) and saturation >= GEN_CFG.MIN_SAT and value >= GEN_CFG.MIN_VAL
+end
+
+function Gen.isGoodGreen(color)
+    return Gen.isGreen(color) and not Gen.isRed(color)
+end
+
+function Gen.colorName(color)
+    local hue, saturation = Color3.toHSV(color)
+    if saturation < 0.25 then return T("color_white_gray") end
+    if hue < 0.05 or hue > 0.95 then return T("color_red") end
+    if hue < 0.11 then return T("color_orange") end
+    if hue < 0.19 then return T("color_yellow") end
+    if hue < 0.45 then return T("color_green") end
+    if hue < 0.55 then return T("color_cyan") end
+    if hue < 0.70 then return T("color_blue") end
+    if hue < 0.86 then return T("color_purple") end
+    return T("color_red")
+end
+
+function Gen.hueDistance(a, b)
+    local distance = math.abs(a - b)
+    distance = distance - math.floor(distance)
+    return math.min(distance, 1 - distance)
+end
+
+function Gen.isRainbow(sequence)
+    local keypoints = sequence.Keypoints
+    if #keypoints < 3 then
+        return false
+    end
+    local hues = {}
+    for index = 1, #keypoints do
+        local hue, saturation = Color3.toHSV(keypoints[index].Value)
+        hues[index] = {h = hue, s = saturation}
+    end
+    for i = 1, #hues do
+        for j = i + 1, #hues do
+            if hues[i].s > 0.4 and hues[j].s > 0.4 and Gen.hueDistance(hues[i].h, hues[j].h) > 0.25 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function Gen.sample(sequence, position)
+    position = math.clamp(position, 0, 1)
+    local keypoints = sequence.Keypoints
+    if position <= keypoints[1].Time then
+        return keypoints[1].Value
+    end
+    for index = 1, #keypoints - 1 do
+        local a, b = keypoints[index], keypoints[index + 1]
+        if position >= a.Time and position <= b.Time then
+            local span = b.Time - a.Time
+            local alpha = span > 0 and (position - a.Time) / span or 0
+            return a.Value:Lerp(b.Value, alpha)
+        end
+    end
+    return keypoints[#keypoints].Value
+end
+
+function Gen.classifyGradient(gradient)
+    local sequence = gradient.Color
+    local cached = Gen.classCache[gradient]
+    if cached and cached.sequence == sequence then
+        return cached.info
+    end
+    local total, greens = 40, 0
+    for index = 0, total do
+        if Gen.isGoodGreen(Gen.sample(sequence, index / total)) then
+            greens = greens + 1
+        end
+    end
+    local info = {rainbow = Gen.isRainbow(sequence), hasGreen = greens > 0, allGreen = greens == total + 1}
+    Gen.classCache[gradient] = {sequence = sequence, info = info}
+    return info
+end
+
+function Gen.baseColor(object)
+    local color = Color3.new(1, 1, 1)
+    if object.BackgroundTransparency < 0.95 then
+        color = object.BackgroundColor3
+    elseif object:IsA("ImageLabel") or object:IsA("ImageButton") then
+        color = object.ImageColor3
+    end
+    local peak = math.max(color.R, color.G, color.B)
+    if peak < 0.05 then
+        return Color3.new(1, 1, 1)
+    end
+    return Color3.new(color.R / peak, color.G / peak, color.B / peak)
+end
+
+function Gen.rawColor(object)
+    if object.BackgroundTransparency < 0.95 then
+        return object.BackgroundColor3
+    end
+    if object:IsA("ImageLabel") or object:IsA("ImageButton") then
+        if object.ImageTransparency < 0.95 then
+            return object.ImageColor3
+        end
+    end
+    return nil
+end
+
+function Gen.gradientColor(gradient, position, base)
+    local angle = math.rad(gradient.Rotation)
+    local c, s = math.cos(angle), math.sin(angle)
+    local extent = math.abs(c) + math.abs(s)
+    if extent < 0.0001 then
+        extent = 1
+    end
+    local offset = gradient.Offset
+    local t = 0.5 + ((position - 0.5) * c) / extent - (offset.X * c + offset.Y * s) / extent
+    local color = Gen.sample(gradient.Color, t)
+    return Color3.new(color.R * base.R, color.G * base.G, color.B * base.B)
+end
+
+function Gen.findGradient(bar)
+    local direct = GuiUtil.firstGradient(bar)
+    if direct then
+        return bar, direct
+    end
+    local barWidth = bar.AbsoluteSize.X
+    for _, child in ipairs(bar:GetChildren()) do
+        if child:IsA("GuiObject") and child.Visible and child.AbsoluteSize.X >= barWidth * 0.9 then
+            local gradient = GuiUtil.firstGradient(child)
+            if gradient then
+                return child, gradient
+            end
+        end
+    end
+    return nil, nil
+end
+
+function Gen.gradientZones(host, gradient, bar)
+    local barSize = bar.AbsoluteSize
+    local hostSize = host.AbsoluteSize
+    if barSize.X < 1 or hostSize.X < 1 then
+        return {}
+    end
+    local hx = (host.AbsolutePosition.X - bar.AbsolutePosition.X) / barSize.X
+    local hw = hostSize.X / barSize.X
+    local base = Gen.baseColor(host)
+    local samples = GEN_CFG.ZONE_SAMPLES
+    local zones = {}
+    local startP = nil
+    for index = 0, samples do
+        local p = index / samples
+        local good = Gen.isGoodGreen(Gen.gradientColor(gradient, p, base))
+        if good and startP == nil then
+            startP = p
+        elseif not good and startP ~= nil then
+            zones[#zones + 1] = {a = hx + startP * hw, b = hx + ((index - 1) / samples) * hw}
+            startP = nil
+        end
+    end
+    if startP ~= nil then
+        zones[#zones + 1] = {a = hx + startP * hw, b = hx + hw}
+    end
+    for _, zone in ipairs(zones) do
+        if zone.b < zone.a + 0.002 then
+            zone.b = zone.a + 0.002
+        end
+    end
+    return zones
+end
+
+function Gen.mergeZones(list)
+    table.sort(list, function(x, y)
+        return x.a < y.a
+    end)
+    local merged = {}
+    for _, zone in ipairs(list) do
+        local a, b = math.max(0, zone.a), math.min(1, zone.b)
+        if b > a then
+            local last = merged[#merged]
+            if last and a <= last.b + 0.003 then
+                last.b = math.max(last.b, b)
+            else
+                merged[#merged + 1] = {a = a, b = b}
+            end
+        end
+    end
+    return merged
+end
+
+function Gen.collectSegments(bar)
+    local list = {}
+    local barPosition = bar.AbsolutePosition
+    local barSize = bar.AbsoluteSize
+    local function consider(object)
+        if object == bar or object == Gen.cursor or not object:IsA("GuiObject") or not object.Visible then
+            return
+        end
+        local size = object.AbsoluteSize
+        local position = object.AbsolutePosition
+        if size.X < 2 or size.X >= barSize.X * 0.9 then
+            return
+        end
+        local centerX = position.X + size.X * 0.5
+        if centerX < barPosition.X or centerX > barPosition.X + barSize.X then
+            return
+        end
+        if position.Y > barPosition.Y + barSize.Y + 30 or position.Y + size.Y < barPosition.Y - 30 then
+            return
+        end
+        local color = Gen.rawColor(object)
+        if color and Gen.isGoodGreen(color) then
+            list[#list + 1] = object
+            return
+        end
+        local gradient = GuiUtil.firstGradient(object)
+        if gradient and Gen.classifyGradient(gradient).hasGreen then
+            list[#list + 1] = object
+        end
+    end
+    for _, child in ipairs(bar:GetChildren()) do
+        consider(child)
+    end
+    local parent = bar.Parent
+    if parent then
+        local siblings = parent:GetChildren()
+        if #siblings <= 60 then
+            for _, sibling in ipairs(siblings) do
+                consider(sibling)
+            end
+        end
+    end
+    return list
+end
+
+function Gen.refreshZones(now)
+    Gen.zonesAt = now
+    Gen.zonesDirty = false
+    local bar = Gen.bar
+    local list = {}
+    local host, gradient = Gen.findGradient(bar)
+    if gradient ~= Gen.gradient then
+        Gen.gradient = gradient
+        Gen.gradientHost = host
+        Gen.latch = nil
+    end
+    if gradient then
+        for _, zone in ipairs(Gen.gradientZones(host, gradient, bar)) do
+            list[#list + 1] = zone
+        end
+    end
+    if now - Gen.segmentsAt > GEN_CFG.SEGMENT_REFRESH then
+        Gen.segmentsAt = now
+        Gen.segments = Gen.collectSegments(bar)
+        Gen.segmentSet = {}
+        for _, segment in ipairs(Gen.segments) do
+            Gen.segmentSet[segment] = true
+        end
+    end
+    local barSize = bar.AbsoluteSize
+    local barPosition = bar.AbsolutePosition
+    for _, segment in ipairs(Gen.segments) do
+        if segment.Parent and GuiUtil.chainVisible(segment) and barSize.X > 0 then
+            local segmentGradient = GuiUtil.firstGradient(segment)
+            if segmentGradient then
+                for _, zone in ipairs(Gen.gradientZones(segment, segmentGradient, bar)) do
+                    list[#list + 1] = zone
+                end
+            else
+                local position = segment.AbsolutePosition
+                local size = segment.AbsoluteSize
+                list[#list + 1] = {
+                    a = (position.X - barPosition.X) / barSize.X,
+                    b = (position.X + size.X - barPosition.X) / barSize.X,
+                }
+            end
+        end
+    end
+    Gen.zones = Gen.mergeZones(list)
+    Gen.solidGreen = false
+    if #Gen.zones == 0 then
+        local color = Gen.rawColor(bar)
+        if color and Gen.isGoodGreen(color) then
+            Gen.solidGreen = true
+        end
+    end
+end
+
+function Gen.zoneAt(position, speed, scale)
+    for _, zone in ipairs(Gen.zones) do
+        local width = zone.b - zone.a
+        local margin = math.min(width * 0.35, math.min(GEN_CFG.MARGIN_MAX, width * GEN_CFG.MARGIN_WIDTH_FRACTION + speed * GEN_CFG.MARGIN_SPEED_FACTOR))
+        margin = margin * scale
+        if position >= zone.a + margin and position <= zone.b - margin then
+            return true, zone
+        end
+    end
+    return false, nil
+end
+
+function Gen.leadTime()
+    local ping = 0
+    pcall(function()
+        ping = LocalPlayer:GetNetworkPing() or 0
+    end)
+    return math.clamp(GEN_CFG.LEAD_BASE + ping * GEN_CFG.LEAD_PING_FACTOR, GEN_CFG.LEAD_MIN, GEN_CFG.LEAD_MAX)
+end
+
+function Gen.signature(bar)
+    local parts = {bar.Name, bar.ClassName}
+    local node = bar.Parent
+    local depth = 0
+    while node and node ~= PlayerGui and node ~= game and depth < 6 do
+        parts[#parts + 1] = node.Name
+        node = node.Parent
+        depth = depth + 1
+    end
+    return table.concat(parts, "|")
+end
+
+function Gen.buttonKeyword(button)
+    local text = button.Name
+    if button:IsA("TextButton") then
+        text = text .. " " .. button.Text
+    end
+    local spaced = string.gsub(text, "(%l)(%u)", "%1 %2")
+    local upper = string.upper(spaced)
+    for token in string.gmatch(upper, "%a+") do
+        if GEN_KEYWORD_SET[token] then
+            return true
+        end
+    end
+    local override = GEN_CFG.BUTTON_OVERRIDE
+    if override ~= "" and string.find(upper, string.upper(override), 1, true) then
+        return true
+    end
+    return false
+end
+
+function Gen.nameHas(name, words)
+    local upper = string.upper(name)
+    for _, word in ipairs(words) do
+        if string.find(upper, word, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+function Gen.scoreBar(object, keywordButtons, viewportHeight)
+    local score = 0
+    local host, gradient = Gen.findGradient(object)
+    if gradient then
+        local info = Gen.classifyGradient(gradient)
+        if info.rainbow then
+            score = score + 100
+        elseif info.hasGreen and not info.allGreen then
+            score = score + 90
+        elseif info.allGreen then
+            score = score + 30
+        end
+    end
+    if #Gen.collectSegments(object) > 0 then
+        score = score + 80
+    end
+    if Gen.nameHas(object.Name, GEN_CFG.BAR_WORDS) then
+        score = score + 25
+    end
+    local center = object.AbsolutePosition + object.AbsoluteSize * 0.5
+    for _, button in ipairs(keywordButtons) do
+        local buttonCenter = button.AbsolutePosition + button.AbsoluteSize * 0.5
+        if (buttonCenter - center).Magnitude <= 450 then
+            score = score + 25
+            break
+        end
+    end
+    if center.Y > viewportHeight * 0.4 then
+        score = score + 10
+    end
+    return score
+end
+
+function Gen.scanBar(now)
+    Gen.lastScanAt = now
+    local visible = GuiUtil.collect(PlayerGui, {}, 4000)
+    local keywordButtons = {}
+    for _, object in ipairs(visible) do
+        if object:IsA("GuiButton") and Gen.buttonKeyword(object) then
+            keywordButtons[#keywordButtons + 1] = object
+        end
+    end
+    local viewportHeight = GuiUtil.viewport().Y
+    local best, bestScore = nil, 0
+    for _, object in ipairs(visible) do
+        local size = object.AbsoluteSize
+        if size.X >= 120 and size.Y >= 4 and size.X >= size.Y * 6 and (Gen.badBars[object] or 0) <= now
+            and GuiUtil.onScreen(object) then
+            local score = Gen.scoreBar(object, keywordButtons, viewportHeight)
+            if score > bestScore or (score == bestScore and best and size.X > best.AbsoluteSize.X) then
+                best, bestScore = object, score
+            end
+        end
+    end
+    if best and bestScore >= GEN_CFG.MIN_BAR_SCORE then
+        return best
+    end
+    return nil
+end
+
+function Gen.fastFind(now)
+    local best, bestWidth = nil, 0
+    for gradient in pairs(Gen.gradients) do
+        local object = gradient.Parent
+        if not object then
+            Gen.gradients[gradient] = nil
+        elseif object:IsA("GuiObject") and gradient.Enabled then
+            local size = object.AbsoluteSize
+            if size.X >= 120 and size.Y >= 4 and size.X >= size.Y * 6 and size.X > bestWidth
+                and (Gen.badBars[object] or 0) <= now and GuiUtil.chainVisible(object) and GuiUtil.onScreen(object) then
+                local info = Gen.classifyGradient(gradient)
+                if info.rainbow or (info.hasGreen and not info.allGreen) then
+                    best, bestWidth = object, size.X
+                end
+            end
+        end
+    end
+    return best
+end
+
+function Gen.resetRound()
+    Gen.latch = nil
+    Gen.velocity = 0
+    Gen.lastPos = nil
+    Gen.lastSample = nil
+end
+
+function Gen.loseBar()
+    Gen.bar = nil
+    Gen.cursor = nil
+    Gen.cursorBadSince = nil
+    Gen.gradient = nil
+    Gen.gradientHost = nil
+    Gen.zones = {}
+    Gen.segments = {}
+    Gen.segmentSet = {}
+    Gen.segmentsAt = 0
+    Gen.solidGreen = false
+    Gen.votes = {}
+    Gen.prevSnap = nil
+    Gen.buttonList = {}
+    Gen.barHiddenAt = nil
+    Gen.colorText = "-"
+    Gen.resetRound()
+end
+
+function Gen.acquire(bar, now)
+    local signature = Gen.signature(bar)
+    if Gen.barSig ~= signature then
+        Gen.learned = nil
+        Gen.strikes = 0
+    end
+    if now - Gen.lastBarSeen > GEN_CFG.SESSION_TIMEOUT then
+        Gen.hits = 0
+    end
+    Gen.loseBar()
+    Gen.bar = bar
+    Gen.barSig = signature
+    Gen.barSince = now
+    Gen.lastBarSeen = now
+    Gen.zonesDirty = true
+    Gen.zonesAt = 0
+    Gen.votesAt = now
+    Gen.nextSnap = 0
+    Gen.trackedSince = now
+    Gen.lastClickAt = now
+    Gen.lastGreenSeen = now
+    Gen.pressFailures = 0
+end
+
+function Gen.collectSnapshot(bar, now)
+    local scope = bar:FindFirstAncestorOfClass("ScreenGui") or bar.Parent
+    local snapshot = {}
+    if not scope then
+        return snapshot
+    end
+    local list = GuiUtil.collect(scope, {}, 900)
+    local barPosition = bar.AbsolutePosition
+    local barSize = bar.AbsoluteSize
+    local maxWidth = math.max(barSize.X * 0.25, 30)
+    for _, object in ipairs(list) do
+        if object ~= bar and not object:IsA("TextLabel") and not object:IsA("GuiButton")
+            and not Gen.segmentSet[object] and (Gen.badMarkers[object] or 0) <= now then
+            local position = object.AbsolutePosition
+            local size = object.AbsoluteSize
+            local centerX = position.X + size.X * 0.5
+            local centerY = position.Y + size.Y * 0.5
+            local named = Gen.nameHas(object.Name, GEN_CFG.MARKER_WORDS)
+            if size.X >= 1 and size.Y >= 1 and (named or size.X <= maxWidth) and size.Y <= barSize.Y + 200
+                and centerX >= barPosition.X - barSize.X * 0.05 - 10 and centerX <= barPosition.X + barSize.X * 1.05 + 10
+                and centerY >= barPosition.Y - 200 and centerY <= barPosition.Y + barSize.Y + 200
+                and not object:IsAncestorOf(bar) then
+                snapshot[object] = {cx = centerX, cy = centerY, w = size.X, named = named}
+            end
+        end
+    end
+    return snapshot
+end
+
+function Gen.vote(snapshot, previous)
+    for object, current in pairs(snapshot) do
+        local before = previous[object]
+        if before then
+            local dx = math.abs(current.cx - before.cx)
+            local dy = math.abs(current.cy - before.cy)
+            if dx > 0.3 and dy <= dx * 0.6 + 0.5 then
+                local entry = Gen.votes[object]
+                if not entry then
+                    entry = {n = 0, x0 = before.cx, travel = 0, w = current.w, named = current.named}
+                    Gen.votes[object] = entry
+                end
+                entry.n = entry.n + 1
+                entry.w = current.w
+                entry.travel = math.max(entry.travel, math.abs(current.cx - entry.x0))
+            end
+        end
+    end
+end
+
+function Gen.pickVoted(bar)
+    local barWidth = bar.AbsoluteSize.X
+    local best, bestScore = nil, -math.huge
+    for object, entry in pairs(Gen.votes) do
+        if not object.Parent then
+            Gen.votes[object] = nil
+        else
+            local learnedMatch = Gen.learned ~= nil and object.Name == Gen.learned.name and object.ClassName == Gen.learned.class
+            local preferred = entry.named or learnedMatch
+            local needVotes = preferred and 2 or GEN_CFG.LOCK_VOTES
+            local needTravel = barWidth * (preferred and 0.01 or GEN_CFG.LOCK_MIN_TRAVEL)
+            if entry.n >= needVotes and entry.travel >= needTravel then
+                local score = entry.n * 10 + (entry.travel / math.max(barWidth, 1)) * 100
+                if preferred then
+                    score = score + 200
+                end
+                if entry.w > barWidth * 0.15 then
+                    score = score - 50
+                end
+                if score > bestScore then
+                    best, bestScore = object, score
+                end
+            end
+        end
+    end
+    return best
+end
+
+function Gen.lockCursor(object, now)
+    Gen.cursor = object
+    Gen.cursorBadSince = nil
+    Gen.cursorW0 = object.AbsoluteSize.X
+    Gen.cursorLockedAt = now
+    Gen.cursorMoved = false
+    Gen.trackedSince = now
+    Gen.lastClickAt = now
+    Gen.votes = {}
+    Gen.prevSnap = nil
+    Gen.resetRound()
+    Gen.learned = {name = object.Name, class = object.ClassName}
+end
+
+function Gen.dropCursor(reason, markBad, now)
+    local cursor = Gen.cursor
+    if cursor and markBad then
+        Gen.badMarkers[cursor] = now + 10
+    end
+    if reason ~= nil and markBad then
+        Gen.learned = nil
+    end
+    Gen.cursor = nil
+    Gen.cursorBadSince = nil
+    Gen.votes = {}
+    Gen.votesAt = now
+    Gen.prevSnap = nil
+    Gen.nextSnap = 0
+    Gen.resetRound()
+end
+
+function Gen.findCursor(now)
+    if now < Gen.nextSnap then
+        return
+    end
+    local bar = Gen.bar
+    local override = GEN_CFG.MARKER_OVERRIDE
+    if override ~= "" then
+        local scope = bar:FindFirstAncestorOfClass("ScreenGui")
+        local object = bar:FindFirstChild(override, true) or (scope and scope:FindFirstChild(override, true))
+        if object and object:IsA("GuiObject") then
+            Gen.lockCursor(object, now)
+            return
+        end
+    end
+    if now - Gen.votesAt > 2.5 then
+        Gen.votes = {}
+        Gen.votesAt = now
+        Gen.prevSnap = nil
+    end
+    local snapshot = Gen.collectSnapshot(bar, now)
+    if Gen.prevSnap then
+        Gen.vote(snapshot, Gen.prevSnap)
+        local pick = Gen.pickVoted(bar)
+        if pick then
+            Gen.lockCursor(pick, now)
+            return
+        end
+    end
+    Gen.prevSnap = snapshot
+    Gen.nextSnap = now + (now - Gen.barSince > 2 and 0.12 or 0.03)
+end
+
+function Gen.gatherButtons(now)
+    local bar = Gen.bar
+    Gen.buttonAt = now
+    Gen.buttonList = {}
+    if not bar then
+        return
+    end
+    local gui = bar:FindFirstAncestorOfClass("ScreenGui")
+    local visible = GuiUtil.collect(PlayerGui, {}, 4000)
+    local barCenter = bar.AbsolutePosition + bar.AbsoluteSize * 0.5
+    local list = {}
+    for _, object in ipairs(visible) do
+        if object:IsA("GuiButton") and (Gen.badButtons[object] or 0) <= now and GuiUtil.pressable(object) then
+            local keyword = Gen.buttonKeyword(object)
+            local sameGui = object:FindFirstAncestorOfClass("ScreenGui") == gui
+            local center = object.AbsolutePosition + object.AbsoluteSize * 0.5
+            local distance = (center - barCenter).Magnitude
+            if keyword or (sameGui and distance <= 450) then
+                local score = 0
+                if keyword then
+                    score = score + 50
+                end
+                if sameGui then
+                    score = score + 35
+                end
+                score = score + math.max(0, 30 - distance / 40)
+                if object.Active then
+                    score = score + 5
+                end
+                list[#list + 1] = {button = object, score = score}
+            end
+        end
+    end
+    if bar:IsA("GuiButton") and GuiUtil.pressable(bar) and (Gen.badButtons[bar] or 0) <= now then
+        list[#list + 1] = {button = bar, score = 80}
+    end
+    table.sort(list, function(a, b)
+        return a.score > b.score
+    end)
+    Gen.buttonList = list
+end
+
+function Gen.press(now)
+    if now - Gen.buttonAt > 0.6 or #Gen.buttonList == 0 then
+        Gen.gatherButtons(now)
+    end
+    for _, entry in ipairs(Gen.buttonList) do
+        local button = entry.button
+        if button.Parent and GuiUtil.pressable(button) and (Gen.badButtons[button] or 0) <= now then
+            if GuiUtil.fireOne(button) then
+                return true
+            end
+            Gen.badButtons[button] = now + 4
+        end
+    end
+    Gen.buttonAt = -100
+    return false
+end
+
+function Gen.track(now)
+    local bar, cursor = Gen.bar, Gen.cursor
+    if not cursor.Parent then
+        Gen.dropCursor("removed", true, now)
+        return
+    end
+    local barPosition, barSize = bar.AbsolutePosition, bar.AbsoluteSize
+    local cursorPosition, cursorSize = cursor.AbsolutePosition, cursor.AbsoluteSize
+    local centerX = cursorPosition.X + cursorSize.X * 0.5
+    local centerY = cursorPosition.Y + cursorSize.Y * 0.5
+    local bad = nil
+    if not GuiUtil.chainVisible(cursor) then
+        bad = "hidden"
+    elseif centerX < barPosition.X - barSize.X * 0.08 - 12 or centerX > barPosition.X + barSize.X * 1.08 + 12
+        or centerY < barPosition.Y - 220 or centerY > barPosition.Y + barSize.Y + 220 then
+        bad = "outside"
+    elseif Gen.cursorW0 and math.abs(cursorSize.X - Gen.cursorW0) > math.max(4, Gen.cursorW0 * 0.3) then
+        bad = "fill"
+    end
+    if bad then
+        Gen.cursorBadSince = Gen.cursorBadSince or now
+        if bad == "fill" or now - Gen.cursorBadSince > 0.25 then
+            Gen.dropCursor(bad, true, now)
+        end
+        return
+    end
+    Gen.cursorBadSince = nil
+    local position = math.clamp((centerX - barPosition.X) / math.max(barSize.X, 1), 0, 1)
+    if Gen.lastPos then
+        local delta = position - Gen.lastPos
+        if math.abs(delta) > GEN_CFG.JUMP then
+            Gen.velocity = 0
+            Gen.latch = nil
+        else
+            if math.abs(delta) > 0.0004 then
+                Gen.cursorMoved = true
+            end
+            if Gen.lastSample and now > Gen.lastSample then
+                local dt = now - Gen.lastSample
+                if dt > 0 and dt <= 0.1 then
+                    local raw = math.clamp(delta / dt, -4, 4)
+                    Gen.velocity = Gen.velocity * 0.5 + raw * 0.5
+                else
+                    Gen.velocity = 0
+                end
+            end
+        end
+    end
+    Gen.lastPos, Gen.lastSample = position, now
+    if not Gen.cursorMoved and now - Gen.cursorLockedAt > 2 then
+        Gen.dropCursor("static", true, now)
+        return
+    end
+    local speed = math.abs(Gen.velocity)
+    local landing = math.clamp(position + Gen.velocity * Gen.leadTime(), 0, 1)
+    local hasZones = #Gen.zones > 0
+    local rawInside = false
+    local canFire = false
+    if hasZones then
+        Gen.lastGreenSeen = now
+        rawInside = Gen.zoneAt(position, 0, 0)
+        if Gen.zoneAt(landing, speed, 1) then
+            canFire = true
+        elseif Gen.zoneAt(position, speed, 1) and Gen.zoneAt(landing, speed, -0.5) then
+            canFire = true
+        end
+    elseif Gen.solidGreen then
+        Gen.lastGreenSeen = now
+        rawInside = true
+        canFire = true
+    end
+    local latch = Gen.latch
+    if latch then
+        if rawInside then
+            latch.entered = true
+        elseif latch.entered then
+            Gen.latch = nil
+        elseif now - latch.at > GEN_CFG.LATCH_TIMEOUT then
+            Gen.latch = nil
+        end
+    end
+    if Gen.gradient and Gen.gradientHost then
+        local base = Gen.baseColor(Gen.gradientHost)
+        local hostPosition = (centerX - Gen.gradientHost.AbsolutePosition.X) / math.max(Gen.gradientHost.AbsoluteSize.X, 1)
+        local color = Gen.gradientColor(Gen.gradient, math.clamp(hostPosition, 0, 1), base)
+        Gen.colorText = Gen.colorName(color) .. "  t=" .. string.format("%.2f", position)
+    else
+        Gen.colorText = string.format("t=%.2f", position)
+    end
+    if canFire and not Gen.latch and now - Gen.lastFire > GEN_CFG.HIT_COOLDOWN then
+        if Gen.press(now) then
+            Gen.hits = Gen.hits + 1
+            Gen.lastFire = now
+            Gen.lastClickAt = now
+            Gen.pressFailures = 0
+            Gen.latch = {at = now, entered = rawInside}
+        else
+            Gen.pressFailures = Gen.pressFailures + 1
+            Gen.lastFire = now - GEN_CFG.HIT_COOLDOWN + 0.05
+            if Gen.pressFailures >= 3 then
+                Gen.pressFailures = 0
+                Gen.buttonList = {}
+                Gen.buttonAt = -100
+            end
+        end
+    end
+end
+
+function Gen.checkRecovery(now)
+    local bar = Gen.bar
+    if not bar then
+        return
+    end
+    if not Gen.cursor then
+        if now - Gen.barSince > GEN_CFG.NO_MARKER_SECONDS then
+            Gen.badBars[bar] = now + 6
+            Gen.learned = nil
+            Gen.loseBar()
+        end
+        return
+    end
+    if now - Gen.lastGreenSeen > GEN_CFG.NO_GREEN_SECONDS then
+        Gen.badBars[bar] = now + 8
+        Gen.learned = nil
+        Gen.loseBar()
+        return
+    end
+    if now - Gen.trackedSince > GEN_CFG.NO_HIT_SECONDS and now - Gen.lastClickAt > GEN_CFG.NO_HIT_SECONDS then
+        Gen.strikes = Gen.strikes + 1
+        Gen.trackedSince = now
+        Gen.lastClickAt = now
+        if Gen.strikes >= 3 then
+            Gen.strikes = 0
+            Gen.badBars[bar] = now + 8
+            Gen.learned = nil
+            Gen.loseBar()
+        else
+            Gen.dropCursor("nohit", true, now)
+        end
+    end
+end
+
+function Gen.updateStatus()
+    if not Gen.bar then
+        Gen.status = T("bar_not_found")
+        Gen.statusColor = Color3.fromRGB(255, 150, 110)
+        Gen.colorText = "-"
+    elseif not Gen.cursor then
+        Gen.status = T("searching_marker")
+        Gen.statusColor = Color3.fromRGB(255, 210, 120)
+        Gen.colorText = "-"
+    else
+        Gen.status = T("bar_detected", Gen.hits)
+        Gen.statusColor = Color3.fromRGB(150, 230, 170)
+    end
+end
+
+function Gen.update(now)
+    if not Gen.enabled then
+        return
+    end
+    local bar = Gen.bar
+    if bar then
+        if not bar.Parent then
+            Gen.loseBar()
+        elseif not GuiUtil.chainVisible(bar) then
+            Gen.barHiddenAt = Gen.barHiddenAt or now
+            if now - Gen.barHiddenAt > 0.15 then
+                Gen.loseBar()
+            end
+        else
+            Gen.barHiddenAt = nil
+        end
+    end
+    if not Gen.bar then
+        local found = Gen.fastFind(now)
+        if not found and now >= Gen.nextScan then
+            Gen.nextScan = now + GEN_CFG.SCAN_INTERVAL
+            found = Gen.scanBar(now)
+        end
+        if found then
+            Gen.acquire(found, now)
+        end
+    end
+    if not Gen.bar then
+        Gen.updateStatus()
+        return
+    end
+    if Gen.barHiddenAt then
+        Gen.updateStatus()
+        return
+    end
+    Gen.lastBarSeen = now
+    if Gen.zonesDirty or now - Gen.zonesAt >= GEN_CFG.ZONE_REFRESH then
+        Gen.refreshZones(now)
+    end
+    if not Gen.cursor then
+        Gen.findCursor(now)
+    end
+    if Gen.cursor then
+        Gen.track(now)
+    end
+    Gen.checkRecovery(now)
+    Gen.updateStatus()
+end
+
+function Gen.ensureHud()
+    if not GEN_CFG.SHOW_STATUS_HUD then
+        return
+    end
+    if Gen.hud and Gen.hud.Parent and Gen.hudLabel and Gen.hudLabel.Parent then
+        return
+    end
+    if Gen.hud then
+        pcall(function()
+            Gen.hud:Destroy()
+        end)
+    end
+    local gui = Instance.new("ScreenGui")
+    gui.Name = "OpahX_Status"
+    gui.ResetOnSpawn = false
+    gui.IgnoreGuiInset = true
+    gui.DisplayOrder = 997
+    gui.Parent = getHui() or PlayerGui
+    local label = Instance.new("TextLabel")
+    label.AnchorPoint = Vector2.new(0.5, 0)
+    label.Position = UDim2.new(0.5, 0, 0, 8)
+    label.Size = UDim2.fromOffset(260, 38)
+    label.BackgroundColor3 = Color3.new(0, 0, 0)
+    label.BackgroundTransparency = 0.45
+    label.BorderSizePixel = 0
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 12
+    label.TextColor3 = Color3.fromRGB(255, 255, 255)
+    label.TextWrapped = true
+    label.Text = ""
+    label.Parent = gui
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = label
+    Gen.hud = gui
+    Gen.hudLabel = label
+    Gen.hudText = nil
+end
+
+function Gen.destroyHud()
+    if Gen.hud then
+        pcall(function()
+            Gen.hud:Destroy()
+        end)
+    end
+    Gen.hud = nil
+    Gen.hudLabel = nil
+    Gen.hudText = nil
+end
+
+function Gen.render()
+    if not GEN_CFG.SHOW_STATUS_HUD then
+        return
+    end
+    Gen.ensureHud()
+    local label = Gen.hudLabel
+    if not label then
+        return
+    end
+    local text = Gen.status .. "\n" .. Gen.colorText
+    if text ~= Gen.hudText then
+        Gen.hudText = text
+        label.Text = text
+        label.TextColor3 = Gen.statusColor
+    end
+end
+
+function Gen.step()
+    if not alive() or not Gen.enabled then
+        return
+    end
+    local ok = pcall(Gen.update, os.clock())
+    if ok then
+        Gen.errorFrames = 0
+    else
+        Gen.errorFrames = Gen.errorFrames + 1
+        if Gen.errorFrames >= 20 then
+            Gen.errorFrames = 0
+            Gen.fullReset()
+        end
+    end
+    pcall(Gen.render)
+end
+
+function Gen.fullReset()
+    Gen.loseBar()
+    Gen.barSig 
