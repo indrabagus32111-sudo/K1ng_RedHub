@@ -1,41 +1,3 @@
-Buatkan teleport to oyen nya hanya teleport ke oyen saja,...
-
-Worked for 17m 9s, 10 steps
-Script lengkapnya sudah jadi: 
-SukiHub.lua
-
-Saya sudah memeriksa sintaksnya dengan dua parser Lua (keduanya valid) dan memastikan tidak ada -- sama sekali. Saya belum bisa menjalankannya di dalam Roblox, jadi perilaku di game ini masih perlu Anda coba langsung.
-
-Yang diubah
-TP ke Oyen (hanya teleport)
-
-Tombol ini sekarang langsung memindahkan karakter ke Oyen terdekat. Tidak ada klik dan tidak ada teleport ke posisi akhir lagi.
-Tombol "Auto Oyen" di tab Auto saya biarkan sebagai versi otomatis (terbang, klik, lalu pindah ke posisi akhir). Kalau tombol ini tidak diperlukan, bilang saja dan saya hapus.
-Auto Sekring (langsung terbang)
-
-Sekring yang muncul di map langsung tercatat saat muncul, dan karakter terbang ke sekring terdekat segera, tanpa menunggu pemindaian ulang.
-Setelah sekring diambil, script masih membawanya ke kotak sekring. Bagian ini saya pertahankan supaya karakter tidak diam menggenggam sekring.
-Auto Perfect Generator (cara baru)
-
-Bar tidak hilang dari pelacakan. Bar hanya dilupakan jika elemennya benar-benar dihapus dari game. Pengatur waktu lama yang mereset pelacakan saat dianggap "macet" sudah saya buang.
-Jarum hanya kena di hijau. Klik baru dilakukan jika posisi sekarang hijau, posisi perkiraan sedetik berikutnya hijau, dan sedikit di kiri-kanannya juga hijau. Warna merah tidak pernah diklik.
-Menyala selama tombol ON. Tidak ada lagi kondisi yang mematikan sendiri. Tombol pintas RightShift lama saya hapus, karena bisa mematikan script tanpa mengubah posisi tombol di menu.
-Saat bar berhasil ditemukan, akan muncul satu baris Generator bar terkunci di console. Ini untuk memastikan fiturnya bekerja.
-Yang perlu diketahui
-Warna hijau dibaca dari gradient bar atau dari kotak hijau di dalam bar. Kalau bar game ini berupa gambar saja tanpa keduanya, script tidak akan mengklik sama sekali daripada salah klik.
-Tombol yang ditekan masih memakai daftar kata yang sama dengan script lama Anda (TENDANG, SEPAK, KICK, dan lainnya).
-URL library, PlaceId, dan fitur lain (ESP, Auto Keran, Player, Settings) tidak saya ubah.
-1 artefact
-
-File
-SukiHub
-LUA File
-
-Send a Message
-
-
-GLM-5.4
-Max
 local LIBRARY_URL = "https://raw.githubusercontent.com/indrabagus32111-sudo/Project/refs/heads/main/Project"
 local okLib, libSource = pcall(game.HttpGet, game, LIBRARY_URL)
 if not okLib or type(libSource) ~= "string" or libSource:find("404: Not Found", 1, true) then
@@ -651,14 +613,14 @@ local function getNearestOyen()
             end
         end
     end
-    for inst, data in pairs(espData) do
-        if data.group == "oyen" and inst and inst.Parent then
+    for _, inst in ipairs(Workspace:GetDescendants()) do
+        if inst.Name == "Oyen" and (inst:IsA("Model") or inst:IsA("BasePart")) then
             consider(inst)
         end
     end
     if not closest then
-        for _, inst in ipairs(Workspace:GetDescendants()) do
-            if inst.Name == "Oyen" and (inst:IsA("Model") or inst:IsA("BasePart")) then
+        for inst, data in pairs(espData) do
+            if data.group == "oyen" and inst and inst.Parent then
                 consider(inst)
             end
         end
@@ -1442,7 +1404,6 @@ local function updateGenerator(now)
         Gen.barIsGreen = false
         Gen.nextZoneRefresh = 0
     end
-
     local visible = false
     if bar then
         visible = isChainVisible(bar) and isWideBar(bar)
@@ -1450,7 +1411,6 @@ local function updateGenerator(now)
             Gen.hiddenSince = nil
         end
     end
-
     if not bar then
         local fastBar, fastGradient = fastFindBar(nil)
         if fastBar then
@@ -1479,17 +1439,14 @@ local function updateGenerator(now)
             lockGeneratorBar(otherBar, otherGradient, now)
         end
     end
-
     bar = Gen.bar
     if not bar or not isChainVisible(bar) or not isWideBar(bar) then
         return
     end
-
     if now >= Gen.nextPingRefresh then
         Gen.nextPingRefresh = now + 1
         Gen.ping = getPing()
     end
-
     local cursor = Gen.cursor
     if not cursor or cursor.Parent == nil or not isChainVisible(cursor) then
         cursor = findCursor()
@@ -1507,7 +1464,6 @@ local function updateGenerator(now)
         end
     end
     if not cursor then return end
-
     if not Gen.hasGradientColor and now >= Gen.nextZoneRefresh then
         Gen.nextZoneRefresh = now + 0.2
         local gradient = bar:FindFirstChildOfClass("UIGradient")
@@ -1518,12 +1474,10 @@ local function updateGenerator(now)
             refreshZones()
         end
     end
-
     if now >= Gen.nextButtonRefresh then
         Gen.nextButtonRefresh = now + 0.3
         refreshButtons()
     end
-
     local t = cursorPosition(bar, cursor)
     local velocity = Gen.velocity
     if Gen.lastT ~= nil and Gen.lastTime ~= nil then
@@ -1535,7 +1489,6 @@ local function updateGenerator(now)
     Gen.velocity = velocity
     Gen.lastT = t
     Gen.lastTime = now
-
     if not greenAt(t) then return end
     local lead = math.clamp(0.03 + Gen.ping * 0.5, 0.02, 0.12)
     local predicted = math.clamp(t + velocity * lead, 0, 1)
@@ -2319,7 +2272,7 @@ end
 
 local TeleportTab = Window:AddTab({
     Name = "Teleport",
-    Icon = "rbxassetid://10734886004"
+    Icon = "rbxassetid://10709782230"
 })
 
 local TeleportSection = TeleportTab:AddSection("Teleport", true)
@@ -2333,7 +2286,7 @@ TeleportSection:AddButton({
 
 local AutoTab = Window:AddTab({
     Name = "Auto",
-    Icon = "rbxassetid://10709782230"
+    Icon = "rbxassetid://10734886004"
 })
 
 local AutoSection = AutoTab:AddSection("Auto Features", true)
