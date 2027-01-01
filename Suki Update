@@ -219,6 +219,7 @@ local OPAH_PLACE_IDS = {
 local isSurvivalPlace = (game.PlaceId == SURVIVAL_PLACE_ID)
 local isOpahPlace = (OPAH_PLACE_IDS[game.PlaceId] == true)
 
+-- Semua notifikasi dimatikan: fungsi ini sengaja kosong.
 local function sendRobloxNotif() end
 
 if not isSurvivalPlace and not isOpahPlace then
@@ -273,6 +274,7 @@ local function saveConfig()
 end
 
 loadConfig()
+-- Auto Perfect Generator selalu OFF saat script baru dijalankan.
 State.AutoGenerator = false
 
 local originalLighting = {
@@ -569,9 +571,6 @@ local autoGeneratorWatchedGuis = {}
 local autoGeneratorRainbowGradients = {}
 local autoGeneratorLearnedMarker = nil
 local autoGeneratorBarLostAt = nil
-local autoGeneratorLastRedAt = -100
-local autoGeneratorGreenStreak = 0
-local autoGeneratorGreenStreakStart = 0
 
 local function resolveTarget(name)
     if name:match("^Semak_%d+$") or name == "Semak" then return T("target_semak"), "semak" end
@@ -866,6 +865,7 @@ end
 local function autoGeneratorCollectVisible(node, out)
     for _, child in ipairs(node:GetChildren()) do
         if child.Name == "OpahX_ESP" then
+            -- Skip our own ESP gui.
         elseif child:IsA("LayerCollector") then
             if child.Enabled then
                 autoGeneratorCollectVisible(child, out)
@@ -1026,6 +1026,7 @@ local function autoGeneratorIsGreen(color)
         and value >= AUTO_GENERATOR_CONFIG.MIN_VAL
 end
 
+-- Warna merah (dipakai sebagai pengaman: merah tidak pernah diklik).
 local function autoGeneratorIsRed(color)
     local hue, saturation, value = Color3.toHSV(color)
     return (hue < 0.05 or hue > 0.95)
@@ -1080,6 +1081,7 @@ local function autoGeneratorIsShown(object)
 end
 
 local function autoGeneratorScanGui()
+    -- One pruned pass over PlayerGui finds the bar and its button together.
     local visible = autoGeneratorCollectVisible(PlayerGui, {})
     local rainbow, rainbowWidth = nil, 0
     local widest, widestWidth = nil, 0
@@ -1339,14 +1341,6 @@ local function autoGeneratorGreenAt(position)
     return autoGeneratorGreenZoneAt(position)
 end
 
-local function autoGeneratorIsRedAt(position)
-    local color = autoGeneratorGradientColorAt(position)
-    if color then
-        return autoGeneratorIsRed(color)
-    end
-    return false
-end
-
 local function resetAutoGeneratorTracking()
     autoGeneratorBar = nil
     autoGeneratorGradient = nil
@@ -1367,9 +1361,6 @@ local function resetAutoGeneratorTracking()
     autoGeneratorStatus = T("waiting_bar")
     autoGeneratorColorText = "ON"
     autoGeneratorBarLostAt = nil
-    autoGeneratorLastRedAt = -100
-    autoGeneratorGreenStreak = 0
-    autoGeneratorGreenStreakStart = 0
 end
 
 local function autoGeneratorRegisterGradient(gradient)
@@ -1416,6 +1407,7 @@ local function updateAutoPerfectGenerator(now)
         autoGeneratorBarLostAt = nil
     end
 
+    -- Jalur cepat: bar pelangi terdeteksi langsung begitu muncul.
     if not autoGeneratorBar or not autoGeneratorBarIsRainbow then
         local fastBar, fastGradient = autoGeneratorFastFindBar()
         if fastBar then
@@ -1612,34 +1604,10 @@ local function updateAutoPerfectGenerator(now)
                     shownColor = (greenNow and T("color_green") or T("not_yet"))
                         .. "  t=" .. string.format("%.2f", position)
                 end
-
-                local isRedNow = autoGeneratorIsRedAt(position)
-                if isRedNow then
-                    autoGeneratorLastRedAt = now
-                    autoGeneratorGreenStreak = 0
-                elseif autoGeneratorRainbowReady() and autoGeneratorGreenAt(position) then
-                    if autoGeneratorGreenStreak == 0 then
-                        autoGeneratorGreenStreakStart = now
-                    end
-                    autoGeneratorGreenStreak = autoGeneratorGreenStreak + 1
-                else
-                    autoGeneratorGreenStreak = 0
-                end
-
-                local RED_LOCKOUT = 0.3
-                local GREEN_CONFIRM_FRAMES = 2
-                local safeToKick = autoGeneratorRainbowReady()
-                    and autoGeneratorGreenAt(position)
-                    and not isRedNow
-                    and (now - autoGeneratorLastRedAt) > RED_LOCKOUT
-                    and autoGeneratorGreenStreak >= GREEN_CONFIRM_FRAMES
-
-                if safeToKick and AUTO_GENERATOR_CONFIG.AUTO_HIT
+                if greenNow and AUTO_GENERATOR_CONFIG.AUTO_HIT
                     and (now - autoGeneratorLastFire) > AUTO_GENERATOR_CONFIG.HIT_COOLDOWN then
                     local okNow, nowPos = pcall(autoGeneratorCursorPosition, autoGeneratorBar, autoGeneratorCursor)
-                    if okNow and nowPos
-                        and autoGeneratorGreenAt(nowPos)
-                        and not autoGeneratorIsRedAt(nowPos) then
+                    if okNow and nowPos and autoGeneratorGreenAt(nowPos) then
                         if not autoGeneratorButtons or #autoGeneratorButtons == 0 then
                             autoGeneratorButtons = autoGeneratorFindButtons(autoGeneratorBarScope)
                         end
@@ -2291,6 +2259,8 @@ local function fuseTriggerCD(cd, maxActivation)
     return fired
 end
 
+-- Seluruh map dipantau: setiap prompt/ClickDetector sekring yang ada di map
+-- atau baru muncul langsung dicatat, jadi tidak perlu scan ulang saat mencari.
 local fuseCache = {}
 local fuseWatching = false
 
