@@ -891,7 +891,6 @@ do
         nextIdle = 0,
         errorFrames = 0,
         lastWarn = -100,
-        nextPrompt = 0,
     }
 
     local function chainVisible(object)
@@ -1303,17 +1302,15 @@ do
         local limit = math.min(#list, CFG.SNAPSHOT_LIMIT)
         for index = 1, limit do
             local object = list[index]
-            pcall(function()
-                if object ~= bar and object:IsA("GuiObject") and object.Visible
-                    and not object:IsA("TextLabel") and not object:IsA("TextBox") and not object:IsA("GuiButton")
-                    and (AG.bad[object] or 0) <= now and not object:IsAncestorOf(bar) then
-                    local position, size = object.AbsolutePosition, object.AbsoluteSize
-                    local cx, cy = position.X + size.X * 0.5, position.Y + size.Y * 0.5
-                    if size.X >= 1 and size.Y >= 1 and size.X <= maxWidth and nearBar(cx, cy, barPosition, barSize) then
-                        snapshot[object] = {cx = cx, cy = cy, w = size.X, named = markerNamed(object.Name)}
-                    end
+            if object ~= bar and object:IsA("GuiObject") and object.Visible
+                and not object:IsA("TextLabel") and not object:IsA("TextBox") and not object:IsA("GuiButton")
+                and (AG.bad[object] or 0) <= now and not object:IsAncestorOf(bar) then
+                local position, size = object.AbsolutePosition, object.AbsoluteSize
+                local cx, cy = position.X + size.X * 0.5, position.Y + size.Y * 0.5
+                if size.X >= 1 and size.Y >= 1 and size.X <= maxWidth and nearBar(cx, cy, barPosition, barSize) then
+                    snapshot[object] = {cx = cx, cy = cy, w = size.X, named = markerNamed(object.Name)}
                 end
-            end)
+            end
         end
         return snapshot
     end
@@ -1420,15 +1417,11 @@ do
             AG.votesAt = now
             AG.prevSnap = nil
         end
-        local okSnap, snapshot = pcall(collectSnapshot, bar, now)
-        if not okSnap or type(snapshot) ~= "table" then
-            AG.prevSnap = nil
-            return
-        end
+        local snapshot = collectSnapshot(bar, now)
         if AG.prevSnap then
-            pcall(accumulateVotes, snapshot, AG.prevSnap)
-            local okPick, pick = pcall(pickVoted, bar)
-            if okPick and pick then
+            accumulateVotes(snapshot, AG.prevSnap)
+            local pick = pickVoted(bar)
+            if pick then
                 lockCursor(pick, now)
                 return
             end
@@ -1562,40 +1555,6 @@ do
         refreshButtons(now)
     end
 
-    local function fireNearestGenerator(now)
-        if now < AG.nextPrompt then
-            return
-        end
-        AG.nextPrompt = now + 0.8
-        local root = getRoot()
-        if not root then
-            return
-        end
-        local bestPrompt, bestDistance = nil, 22
-        for inst, data in pairs(espData) do
-            if data.group == "generator" and inst.Parent then
-                local position = getSurvPosition(inst)
-                if position then
-                    local distance = (position - root.Position).Magnitude
-                    if distance < bestDistance then
-                        for _, desc in ipairs(inst:GetDescendants()) do
-                            if desc:IsA("ProximityPrompt") and desc.Enabled then
-                                bestPrompt, bestDistance = desc, distance
-                                break
-                            end
-                        end
-                    end
-                end
-            end
-        end
-        if bestPrompt then
-            pcall(function()
-                bestPrompt.MaxActivationDistance = math.max(bestPrompt.MaxActivationDistance, 22)
-            end)
-            handlePrompt(bestPrompt)
-        end
-    end
-
     local function softReset(now)
         dropBar(now)
         AG.bad = {}
@@ -1643,7 +1602,6 @@ do
             end
             if not bar then
                 AG.nextIdle = now + CFG.IDLE_INTERVAL
-                pcall(fireNearestGenerator, now)
                 return
             end
         end
@@ -1703,12 +1661,7 @@ do
         end
 
         if not cursor then
-            local okFind, errFind = pcall(findCursor, bar, now)
-            if not okFind then
-                AG.prevSnap = nil
-                AG.votes = {}
-                AG.nextSnap = now + 0.1
-            end
+            findCursor(bar, now)
             return
         end
         if AG.cursorBadSince then
@@ -2127,7 +2080,7 @@ end
 
 local setAutoSekring
 do
-local FUSE_TERMS = {"fuse", "fius", "sekring", "sekering", "sikring", "sekrin"}
+local FUSE_TERMS = {"fuse", "fius", "sekring"}
 local FUSE_BOX_TERMS = {
     "kotakfius", "kotak fius", "kotak_fius", "kotakfuse", "kotak fuse",
     "kotaksekring", "kotak sekring", "fusebox", "fuse box", "fuse_box"
@@ -2221,15 +2174,9 @@ local function fusePromptMatches(prompt)
     if parent and fuseIsFuseName(parent.Name) then
         return true
     end
-    local ancestor = parent and parent.Parent
-    for _ = 1, 3 do
-        if not ancestor or ancestor == Workspace then
-            break
-        end
-        if fuseIsFuseName(ancestor.Name) then
-            return true
-        end
-        ancestor = ancestor.Parent
+    if parent and parent.Parent and parent.Parent ~= Workspace
+        and fuseIsFuseName(parent.Parent.Name) then
+        return true
     end
     return fuseIsFuseName(prompt.ActionText) or fuseIsFuseName(prompt.ObjectText)
 end
@@ -2541,12 +2488,12 @@ end
 local function runSekring(myToken)
     local skipUntil = {}
     fuseEnsureWatch()
-    pcall(fuseFullScan)
+    fuseFullScan()
     local nextFullScan = os.clock() + 2
     while fuseAlive(myToken) do
         if os.clock() >= nextFullScan then
-            pcall(fuseFullScan)
-            nextFullScan = os.clock() + (next(fuseCache) == nil and 0.5 or 3)
+            nextFullScan = os.clock() + 2
+            fuseFullScan()
         end
         if not getRoot() then
             fuseWait(0.05, myToken)
