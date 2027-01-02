@@ -519,7 +519,7 @@ local AUTO_GENERATOR_CONFIG = {
     EDGE_MARGIN         = 0.008,
     HIT_COOLDOWN        = 0.12,
     GREEN_HUE_RANGE     = {0.22, 0.45},
-    MIN_SAT             = 0.35,
+    MIN_SAT             = 0.40,  -- dinaikkan agar deteksi warna lebih ketat (merah tidak tertukar)
     MIN_VAL             = 0.30,
     FALLBACK_GREEN      = {0.55, 0.66},
     BUTTON_KEYWORDS     = {
@@ -559,6 +559,7 @@ local autoGeneratorLastSampleTime = nil
 local autoGeneratorLastFire = -100
 local autoGeneratorPrevSnapshot = nil
 local autoGeneratorHits = 0
+local greenStreak = 0  -- <<=== DITAMBAHKAN: konfirmasi frame hijau berturut-turut
 local autoGeneratorStatus = T("waiting_bar")
 local autoGeneratorColorText = "ON"
 local autoGeneratorStatusColor = Color3.fromRGB(255, 210, 120)
@@ -1361,6 +1362,7 @@ local function resetAutoGeneratorTracking()
     autoGeneratorStatus = T("waiting_bar")
     autoGeneratorColorText = "ON"
     autoGeneratorBarLostAt = nil
+    greenStreak = 0  -- reset konfirmasi hijau
 end
 
 local function autoGeneratorRegisterGradient(gradient)
@@ -1420,6 +1422,7 @@ local function updateAutoPerfectGenerator(now)
                 autoGeneratorVelocity = 0
                 autoGeneratorGreenZones = nil
                 autoGeneratorButtons = nil
+                greenStreak = 0
             end
             autoGeneratorBarIsRainbow = true
             autoGeneratorGradient = fastGradient
@@ -1462,6 +1465,7 @@ local function updateAutoPerfectGenerator(now)
             autoGeneratorBarIsRainbow = false
             autoGeneratorBarScope = nil
             autoGeneratorGreenZones = nil
+            greenStreak = 0
         else
             if newBar ~= autoGeneratorBar then
                 autoGeneratorBar = newBar
@@ -1471,6 +1475,7 @@ local function updateAutoPerfectGenerator(now)
                 autoGeneratorLastSampleTime = nil
                 autoGeneratorVelocity = 0
                 autoGeneratorGreenZones = nil
+                greenStreak = 0
             end
             autoGeneratorBarIsRainbow = isRainbow
             autoGeneratorBarScope = newBar:FindFirstAncestorOfClass("ScreenGui") or newBar.Parent
@@ -1555,6 +1560,7 @@ local function updateAutoPerfectGenerator(now)
                     autoGeneratorPrevSnapshot = nil
                     autoGeneratorGreenZones = nil
                     autoGeneratorNextGreenRefresh = 0
+                    greenStreak = 0
                 else
                     autoGeneratorPrevSnapshot = currentSnapshot
                 end
@@ -1584,11 +1590,25 @@ local function updateAutoPerfectGenerator(now)
                     1
                 )
                 local margin = AUTO_GENERATOR_CONFIG.EDGE_MARGIN
+
+                -- === PERBAIKAN UTAMA: cek merah eksplisit ===
+                local currentColor = autoGeneratorGradientColorAt(position)
+                local isRedNow = currentColor and autoGeneratorIsRed(currentColor) or false
+
                 greenNow = autoGeneratorRainbowReady()
+                    and not isRedNow                     -- jangan pernah hijau jika merah
                     and autoGeneratorGreenAt(position)
                     and autoGeneratorGreenAt(predicted)
                     and autoGeneratorGreenAt(math.clamp(predicted - margin, 0, 1))
                     and autoGeneratorGreenAt(math.clamp(predicted + margin, 0, 1))
+
+                -- === KONFIRMASI MULTI-FRAME: tunggu beberapa frame hijau berturut-turut ===
+                if greenNow then
+                    greenStreak = greenStreak + 1
+                else
+                    greenStreak = 0
+                end
+
                 autoGeneratorDebugReport()
                 if autoGeneratorGradient then
                     local okColor, sampledColor = pcall(
@@ -1604,7 +1624,9 @@ local function updateAutoPerfectGenerator(now)
                     shownColor = (greenNow and T("color_green") or T("not_yet"))
                         .. "  t=" .. string.format("%.2f", position)
                 end
-                if greenNow and AUTO_GENERATOR_CONFIG.AUTO_HIT
+
+                -- Klik hanya jika sudah hijau stabil minimal 3 frame
+                if greenStreak >= 3 and AUTO_GENERATOR_CONFIG.AUTO_HIT
                     and (now - autoGeneratorLastFire) > AUTO_GENERATOR_CONFIG.HIT_COOLDOWN then
                     local okNow, nowPos = pcall(autoGeneratorCursorPosition, autoGeneratorBar, autoGeneratorCursor)
                     if okNow and nowPos and autoGeneratorGreenAt(nowPos) then
@@ -1625,6 +1647,7 @@ local function updateAutoPerfectGenerator(now)
                 autoGeneratorCursor = nil
                 autoGeneratorLastT = nil
                 autoGeneratorVelocity = 0
+                greenStreak = 0
             end
         else
             autoGeneratorLastT = nil
@@ -1657,6 +1680,7 @@ local function setAutoGeneratorEnabled(enabled)
         autoGeneratorStatus = T("auto_gen_off_status")
         autoGeneratorStatusColor = Color3.fromRGB(220, 150, 150)
         autoGeneratorColorText = "OFF"
+        greenStreak = 0
     end
 end
 
@@ -1730,6 +1754,7 @@ do
             lastHitAt = now
             locked = false
             errorFrames = 0
+            greenStreak = 0
             return
         end
 
@@ -1805,6 +1830,7 @@ do
             autoGeneratorVelocity = 0
             autoGeneratorNextSnapTry = now + 0.05
             lastHitAt = now
+            greenStreak = 0
         end
     end
 end
